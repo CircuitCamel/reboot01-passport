@@ -108,6 +108,18 @@ A ready config for `jawaz.circuitcamel.com` is in
 Changing `BASE_URL` changes the URL inside QR codes, so reprint any QR cards printed
 for a different address.
 
+## Themes
+
+A button at the top right of every page switches between three themes:
+
+- **Dark** and **Light** — the reboot01 intra look (IBM Plex fonts, intra color palette).
+- **Pixel** — the blocky written-book look.
+
+New visitors get Dark or Light to match their device setting; once someone presses
+the button, their choice is remembered in that browser. All colors are CSS variables
+in `static/style.css` (`:root[data-theme=…]` blocks), with passport-specific ones in
+`static/book.css`.
+
 ## Badges
 
 - Upload one SVG per event (max 1 MB). Give it a `viewBox` so it scales to fill the page.
@@ -153,4 +165,5 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 ## Third-party assets
 
 - [VT323](https://fonts.google.com/specimen/VT323) font — SIL Open Font License (`static/fonts/OFL.txt`)
+- [IBM Plex Sans / Mono](https://github.com/IBM/plex) fonts — SIL Open Font License (`static/fonts/IBM-Plex-LICENSE.txt`)
 - [jsQR](https://github.com/cozmo/jsQR) 1.4.0 — Apache 2.0 (`static/vendor/jsQR-LICENSE.txt`), loaded only when the browser lacks `BarcodeDetector`

@@ -186,7 +186,7 @@ func TestFullFlow(t *testing.T) {
 	}
 
 	// Static assets are embedded.
-	for _, p := range []string{"/static/book.js", "/static/book.css", "/static/scan.js", "/static/vendor/jsQR.js", "/static/fonts/VT323-Regular.ttf"} {
+	for _, p := range []string{"/static/book.js", "/static/book.css", "/static/theme.js", "/static/fonts/ibm-plex-sans-latin-300-normal.woff2", "/static/scan.js", "/static/vendor/jsQR.js", "/static/fonts/VT323-Regular.ttf"} {
 		if rr := e.do(httptest.NewRequest("GET", p, nil), ""); rr.Code != 200 {
 			t.Errorf("%s: %d", p, rr.Code)
 		}
