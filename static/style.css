@@ -23,6 +23,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Class display rules (e.g. .btn) would otherwise override the hidden attribute. */
+[hidden] { display: none !important; }
 
 body {
   margin: 0;

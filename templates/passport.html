@@ -17,7 +17,6 @@
         <dt>Passport No.</dt><dd>{{short $s.Token}}</dd>
         <dt>Issued</dt><dd>{{date $s.CreatedAt}}</dd>
       </dl>
-      <p class="hint">Show this QR at council events to earn badges.</p>
     {{else if eq .Kind "badge"}}
       <div class="badge-wrap">
         <img class="badge" src="/badge/{{.Stamp.EventID}}.svg" alt="{{.Stamp.EventName}} badge">
