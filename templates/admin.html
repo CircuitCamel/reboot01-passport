@@ -47,12 +47,12 @@
       <form method="post" action="/admin/students" class="grid-form">
         <h3>Add one</h3>
         <label>Full name <input name="name" required maxlength="100"></label>
-        <label>Student ID <input name="student_code" required maxlength="50"></label>
+        <label>reboot01 username <input name="student_code" required maxlength="50"></label>
         <button class="btn">Add student</button>
       </form>
       <form method="post" action="/admin/students/import" enctype="multipart/form-data" class="grid-form">
         <h3>Import CSV</h3>
-        <p class="muted">Columns: <code>name,student_code</code> (header row optional). Existing student IDs are skipped.</p>
+        <p class="muted">Columns: <code>name,student_code</code> (header row optional). <code>student_code</code> is the reboot01 username, so the student is linked when they sign in. Existing ones are skipped.</p>
         <label>CSV file <input type="file" name="csv" accept=".csv,text/csv"></label>
         <label>…or paste <textarea name="csv_text" rows="3" placeholder="Ada Lovelace,S001"></textarea></label>
         <button class="btn">Import</button>
@@ -60,7 +60,7 @@
     </div>
     {{if .Students}}
     <table>
-      <thead><tr><th>Name</th><th>Student ID</th><th>Badges</th><th>Passport</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Username</th><th>Badges</th><th>Passport</th><th></th></tr></thead>
       <tbody>
       {{range .Students}}
         <tr>

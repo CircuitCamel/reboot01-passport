@@ -20,7 +20,8 @@ make run
 Open http://localhost:8080/admin and log in with that password.
 
 1. **Create an event** — name, date, and an SVG badge (see `examples/badge-welcome.svg`).
-2. **Add students** — one at a time or import a CSV (`examples/students.csv`).
+2. **Students** — they sign in with reboot01 themselves, or add/import them
+   ahead of time with their reboot01 username as `student_code` (`examples/students.csv`).
 3. **Share passports** — each student's link is on the admin page; *Export CSV*
    gives every name + link (for emailing), *Print QR cards* prints QR cards.
 4. **Scan at the event** — *Scanner* → pick the event → *Start camera*.
@@ -38,6 +39,31 @@ Use `ENV_FILE=path` to load a different file.
 | `PORT`           | `8080`                  | |
 | `DB_PATH`        | `data/passport.db`      | SQLite file (created automatically). |
 | `BASE_URL`       | `http://localhost:PORT` | Public URL; it's encoded into every QR code, so set it before printing QRs. Use `https://…` in production (also makes cookies `Secure`). |
+| `GITEA_URL`      | `https://learn.reboot01.com/git` | reboot01 Gitea used for student sign-in. |
+| `GITEA_CLIENT_ID` / `GITEA_CLIENT_SECRET` | — | OAuth2 app credentials. Sign-in is hidden until both are set. |
+
+## Sign in with reboot01
+
+Students sign in with their reboot01 (Gitea) account at `/` → **Sign in with reboot01**.
+The app finds or creates their passport and sends them to it; the device remembers it
+so the home page shows **Open my passport** next time.
+
+Setup (once):
+
+1. Log in to https://learn.reboot01.com/git → **Settings → Applications → Manage OAuth2 Applications**.
+2. Create an application. Redirect URI: `<BASE_URL>/auth/callback`
+   (e.g. `http://localhost:8080/auth/callback` locally). Keep it a *confidential* client.
+3. Put the client ID and secret in `.env` as `GITEA_CLIENT_ID` / `GITEA_CLIENT_SECRET` and restart.
+   The startup log prints the exact redirect URI the app expects.
+
+How accounts are matched on sign-in:
+
+1. A passport already linked to that Gitea account (by its stable id, so renames are fine).
+2. Otherwise an admin-imported student whose `student_code` equals the Gitea username
+   (case-insensitive) — it gets linked, keeping any badges already earned.
+3. Otherwise a new passport is created (name from Gitea, `student_code` = username).
+
+The flow is OAuth2 authorization code + PKCE; only the `openid profile` scopes are requested.
 
 ## Phones & HTTPS
 
@@ -65,7 +91,8 @@ name,student_code
 Ada Lovelace,S001
 ```
 
-The header row is optional. Rows whose `student_code` already exists are skipped.
+The header row is optional. `student_code` should be the student's reboot01 username so their sign-in links to it.
+Rows whose `student_code` already exists are skipped.
 
 ## Development
 
@@ -80,6 +107,7 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 
 | Route | Who | What |
 |---|---|---|
+| `GET /login` → `GET /auth/callback` | public | Sign in with reboot01 (Gitea OAuth2) |
 | `GET /p/{token}` | public (secret link) | Passport book |
 | `GET /p/{token}/qr.png` | public | QR code encoding the passport URL |
 | `GET /badge/{id}.svg` | public | Event badge |

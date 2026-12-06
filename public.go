@@ -12,7 +12,15 @@ import (
 func (a *App) passportURL(token string) string { return a.cfg.BaseURL + "/p/" + token }
 
 func (a *App) handleHome(w http.ResponseWriter, r *http.Request) {
-	a.render(w, r, "home", nil)
+	data := map[string]any{"GiteaEnabled": a.cfg.giteaEnabled()}
+	if c, err := r.Cookie(studentCookie); err == nil {
+		if tok, ok := parseToken(c.Value); ok {
+			if st, err := a.store.StudentByToken(tok); err == nil {
+				data["Me"] = st
+			}
+		}
+	}
+	a.render(w, r, "home", data)
 }
 
 // Page is one page of the passport book.

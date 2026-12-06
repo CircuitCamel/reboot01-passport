@@ -96,7 +96,46 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
-	return &Store{db: db}, nil
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	return s, nil
+}
+
+// migrate applies additive changes to databases created by older versions.
+func (s *Store) migrate() error {
+	has, err := s.hasColumn("students", "gitea_sub")
+	if err != nil {
+		return err
+	}
+	if !has {
+		// Stable Gitea (reboot01) account id, set when the student signs in.
+		if _, err := s.db.Exec(`ALTER TABLE students ADD COLUMN gitea_sub TEXT`); err != nil {
+			return err
+		}
+	}
+	_, err = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS students_gitea_sub ON students(gitea_sub)`)
+	return err
+}
+
+func (s *Store) hasColumn(table, col string) (bool, error) {
+	rows, err := s.db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return false, err
+		}
+		if name == col {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -157,6 +196,52 @@ func (s *Store) StudentByToken(tok string) (*Student, error) {
 		return nil, ErrNotFound
 	}
 	return &st, err
+}
+
+// StudentForGitea returns the passport for a reboot01 (Gitea) account:
+//  1. the student already linked to this account, else
+//  2. an admin-imported student whose student code equals the username
+//     (case-insensitive) and isn't linked yet — it gets linked now, else
+//  3. a brand-new student.
+func (s *Store) StudentForGitea(sub, username, name string) (*Student, error) {
+	sub, username, name = strings.TrimSpace(sub), strings.TrimSpace(username), strings.TrimSpace(name)
+	if sub == "" || username == "" {
+		return nil, errors.New("reboot01 account is missing an id or username")
+	}
+	if name == "" {
+		name = username
+	}
+	const cols = `id, token, name, student_code, created_at`
+	scan := func(row *sql.Row) (*Student, error) {
+		var st Student
+		err := row.Scan(&st.ID, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return &st, err
+	}
+
+	st, err := scan(s.db.QueryRow(`SELECT `+cols+` FROM students WHERE gitea_sub = ?`, sub))
+	if !errors.Is(err, ErrNotFound) {
+		return st, err
+	}
+	st, err = scan(s.db.QueryRow(`SELECT `+cols+` FROM students WHERE student_code = ? COLLATE NOCASE AND gitea_sub IS NULL`, username))
+	if err == nil {
+		_, err = s.db.Exec(`UPDATE students SET gitea_sub = ? WHERE id = ?`, sub, st.ID)
+		return st, err
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	st, err = s.CreateStudent(name, username)
+	if err != nil {
+		if errors.Is(err, ErrDuplicate) {
+			return nil, errors.New("username " + username + " is already linked to a different reboot01 account")
+		}
+		return nil, err
+	}
+	_, err = s.db.Exec(`UPDATE students SET gitea_sub = ? WHERE id = ?`, sub, st.ID)
+	return st, err
 }
 
 func (s *Store) ListStudents() ([]Student, error) {

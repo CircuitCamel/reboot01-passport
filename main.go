@@ -25,6 +25,11 @@ type Config struct {
 	DBPath        string
 	AdminPassword string
 	BaseURL       string
+
+	// reboot01 Gitea OAuth2 app (sign-in is disabled when unset).
+	GiteaURL          string
+	GiteaClientID     string
+	GiteaClientSecret string
 }
 
 func (c Config) secureCookies() bool { return strings.HasPrefix(c.BaseURL, "https://") }
@@ -34,6 +39,10 @@ func loadConfig() (Config, error) {
 		Port:          getenv("PORT", "8080"),
 		DBPath:        getenv("DB_PATH", "data/passport.db"),
 		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
+
+		GiteaURL:          strings.TrimRight(getenv("GITEA_URL", "https://learn.reboot01.com/git"), "/"),
+		GiteaClientID:     os.Getenv("GITEA_CLIENT_ID"),
+		GiteaClientSecret: os.Getenv("GITEA_CLIENT_SECRET"),
 	}
 	c.BaseURL = strings.TrimRight(getenv("BASE_URL", "http://localhost:"+c.Port), "/")
 	if len(c.AdminPassword) < 6 {
@@ -142,6 +151,9 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("GET /p/{token}", a.handlePassport)
 	mux.HandleFunc("GET /p/{token}/qr.png", a.handleQR)
 	mux.HandleFunc("GET /badge/{file}", a.handleBadge)
+	mux.HandleFunc("GET /login", a.handleGiteaLogin)
+	mux.HandleFunc("GET /auth/callback", a.handleGiteaCallback)
+	mux.HandleFunc("POST /signout", a.handleSignOut)
 
 	// Admin
 	mux.HandleFunc("GET /admin/login", a.handleLoginPage)
@@ -195,6 +207,11 @@ func main() {
 		Addr:              ":" + cfg.Port,
 		Handler:           app.Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if cfg.giteaEnabled() {
+		log.Printf("reboot01 sign-in enabled via %s (redirect URI %s)", cfg.GiteaURL, cfg.redirectURI())
+	} else {
+		log.Printf("reboot01 sign-in disabled: set GITEA_CLIENT_ID and GITEA_CLIENT_SECRET")
 	}
 	go func() {
 		log.Printf("passport listening on :%s (public URL %s)", cfg.Port, cfg.BaseURL)
