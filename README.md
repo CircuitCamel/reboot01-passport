@@ -13,7 +13,8 @@ pixel-art book you flip through with arrows, ← → keys, or swipes.
 ## Quick start
 
 ```sh
-ADMIN_PASSWORD=change-me make run
+cp .env.example .env   # then set ADMIN_PASSWORD
+make run
 ```
 
 Open http://localhost:8080/admin and log in with that password.
@@ -27,6 +28,9 @@ Open http://localhost:8080/admin and log in with that password.
    You can also paste a link/code into the box under the camera.
 
 ## Configuration (env vars)
+
+Set these in `.env` (loaded on startup) or as real environment variables, which take priority.
+Use `ENV_FILE=path` to load a different file.
 
 | Variable         | Default                 | Notes |
 |------------------|-------------------------|-------|

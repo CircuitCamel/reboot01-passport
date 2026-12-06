@@ -173,6 +173,9 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 func main() {
+	if err := loadDotEnv(getenv("ENV_FILE", ".env")); err != nil {
+		log.Fatal(err)
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		log.Fatal(err)

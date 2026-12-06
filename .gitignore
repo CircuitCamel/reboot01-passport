@@ -9,3 +9,6 @@ data/
 /passport
 /bin/
 .DS_Store
+
+# secrets
+.env
