@@ -1,0 +1,47 @@
+{{define "title"}}{{.Student.Name}} · Passport{{end}}
+{{define "head"}}<link rel="stylesheet" href="/static/book.css"><meta name="robots" content="noindex">{{end}}
+{{define "bodyclass"}}book-bg{{end}}
+{{define "body"}}
+{{$s := .Student}}{{$total := .Total}}
+<main class="book" id="book" aria-live="polite">
+  {{range .Pages}}
+  <section class="page page-{{.Kind}}" data-page="{{.Number}}" aria-label="Page {{.Number}} of {{$total}}">
+    <div class="page-count">Page {{.Number}} of {{$total}}</div>
+
+    {{if eq .Kind "id"}}
+      <h1 class="title">Student Passport</h1>
+      <div class="qr-frame"><img src="/p/{{$s.Token}}/qr.png" alt="Your passport QR code" width="256" height="256"></div>
+      <dl class="id-fields">
+        <dt>Name</dt><dd>{{$s.Name}}</dd>
+        <dt>Student ID</dt><dd>{{$s.StudentCode}}</dd>
+        <dt>Passport No.</dt><dd>{{short $s.Token}}</dd>
+        <dt>Issued</dt><dd>{{date $s.CreatedAt}}</dd>
+      </dl>
+      <p class="hint">Show this QR at council events to earn badges.</p>
+    {{else if eq .Kind "badge"}}
+      <div class="badge-wrap">
+        <img class="badge" src="/badge/{{.Stamp.EventID}}.svg" alt="{{.Stamp.EventName}} badge">
+        <div class="ink-stamp" aria-hidden="true">Attended<br>{{date .Stamp.ScannedAt}}</div>
+      </div>
+      <h2 class="event-name">{{.Stamp.EventName}}</h2>
+      <p class="event-date">{{.Stamp.EventDate}}</p>
+    {{else}}
+      <div class="empty-slot"><span>?</span></div>
+      <h2 class="event-name">Your next badge</h2>
+      <p class="event-date">Attend a council event to fill this page.</p>
+    {{end}}
+
+    <div class="page-number">— {{pad2 .Number}} —</div>
+  </section>
+  {{end}}
+
+  <button class="arrow prev" id="prev" type="button" aria-label="Previous page" hidden>
+    <svg viewBox="0 0 18 10" shape-rendering="crispEdges" aria-hidden="true"><path d="M4 0h2v2H4zM2 2h2v2H2zM0 4h18v2H0zM2 6h2v2H2zM4 8h2v2H4z"/></svg>
+  </button>
+  <button class="arrow next" id="next" type="button" aria-label="Next page" hidden>
+    <svg viewBox="0 0 18 10" shape-rendering="crispEdges" aria-hidden="true"><path d="M12 0h2v2h-2zM14 2h2v2h-2zM0 4h18v2H0zM14 6h2v2h-2zM12 8h2v2h-2z"/></svg>
+  </button>
+</main>
+<p class="under-book">{{.Badges}} badge{{if ne .Badges 1}}s{{end}} collected · ← → to flip</p>
+<script src="/static/book.js"></script>
+{{end}}
