@@ -25,14 +25,12 @@
     <p class="pp-lede">Every Reboot01 event you attend earns its own stamp. Open the cover to see your ID page and every stamp you have collected so far.</p>
   </div>
 
+  {{if or .AppleWallet .GoogleWallet}}
   <div class="pp-actions">
-    <a class="pp-btn" id="pp-qr-open" href="/jawaz/qr.png">
-      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"></path></svg>
-      <span>Show check-in QR</span>
-    </a>
     {{if .AppleWallet}}<a class="pp-btn" href="/jawaz/wallet.pkpass">Add to Apple Wallet</a>{{end}}
     {{if .GoogleWallet}}<a class="pp-btn" href="/jawaz/wallet/google">Add to Google Wallet</a>{{end}}
   </div>
+  {{end}}
 
   <div class="pp-stage" id="pp-stage">
     {{range $p.Spreads}}

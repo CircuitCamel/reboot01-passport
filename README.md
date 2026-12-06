@@ -190,7 +190,7 @@ Everything on it comes from data, not markup:
 | Stamp pages | "Verified by" | the admin who scanned the student in, recorded with the stamp. With the single shared council login this is always **Event Organisers** (`defaultVerifier` / `adminName` in `auth.go`, the place to change when admin accounts are added) |
 
 Empty pages fill out the last spread, so there is always room for the next stamp.
-The "Show check-in QR" button opens the QR students show at events.
+The ID page shows the check-in QR students show at events; tapping it opens a large version.
 
 Templates: `templates/passport.html` (page), `templates/passport/` (cover, inside
 cover, ID page, stamp page, shared line art), `passport.go` (builds the page data),

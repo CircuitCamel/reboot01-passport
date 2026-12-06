@@ -62,10 +62,10 @@
     startX = null;
   });
 
-  // Check-in QR in a dialog (the link still works without JavaScript).
+  // Tapping the QR on the ID page opens it large (the link works without JavaScript).
   const dialog = document.getElementById('pp-qr-dialog');
   if (dialog && typeof dialog.showModal === 'function') {
-    document.querySelectorAll('#pp-qr-open, [data-qr-open]').forEach(a => a.addEventListener('click', (e) => {
+    document.querySelectorAll('[data-qr-open]').forEach(a => a.addEventListener('click', (e) => {
       e.preventDefault();
       dialog.showModal();
     }));

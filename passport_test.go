@@ -189,6 +189,12 @@ func TestEventsWithStampDesigns(t *testing.T) {
 			t.Errorf("passport page is missing %q", want)
 		}
 	}
+	if strings.Contains(html, "Show check-in QR") {
+		t.Error("the separate QR button should be gone")
+	}
+	if !strings.Contains(html, "data-qr-open") || !strings.Contains(html, `id="pp-qr-dialog"`) {
+		t.Error("tapping the ID page QR should still open the large QR")
+	}
 	if strings.Contains(html, ">PHOTO<") {
 		t.Error("ID page still shows the photo placeholder")
 	}
