@@ -1,0 +1,204 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+type testEnv struct {
+	app    *App
+	h      http.Handler
+	cookie *http.Cookie
+}
+
+func newEnv(t *testing.T) *testEnv {
+	t.Helper()
+	s := testStore(t)
+	app, err := NewApp(Config{AdminPassword: "secret123", BaseURL: "http://test"}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := &testEnv{app: app, h: app.Routes()}
+
+	// log in
+	rr := env.do(httptest.NewRequest("POST", "/admin/login", strings.NewReader("password=secret123&next=/admin")), "application/x-www-form-urlencoded")
+	if rr.Code != http.StatusSeeOther {
+		t.Fatalf("login status = %d", rr.Code)
+	}
+	for _, c := range rr.Result().Cookies() {
+		if c.Name == sessionCookie {
+			env.cookie = c
+		}
+	}
+	if env.cookie == nil {
+		t.Fatal("no session cookie")
+	}
+	return env
+}
+
+func (e *testEnv) do(r *http.Request, ctype string) *httptest.ResponseRecorder {
+	if ctype != "" {
+		r.Header.Set("Content-Type", ctype)
+	}
+	rr := httptest.NewRecorder()
+	e.h.ServeHTTP(rr, r)
+	return rr
+}
+
+func (e *testEnv) admin(r *http.Request, ctype string) *httptest.ResponseRecorder {
+	r.AddCookie(e.cookie)
+	return e.do(r, ctype)
+}
+
+func multipartBody(t *testing.T, fields map[string]string, fileField, fileName, fileContent string) (*bytes.Buffer, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		mw.WriteField(k, v)
+	}
+	if fileField != "" {
+		fw, _ := mw.CreateFormFile(fileField, fileName)
+		fw.Write([]byte(fileContent))
+	}
+	mw.Close()
+	return &buf, mw.FormDataContentType()
+}
+
+func flashMsg(rr *httptest.ResponseRecorder) string {
+	u, _ := url.Parse(rr.Header().Get("Location"))
+	return u.Query().Get("msg")
+}
+
+func TestAuth(t *testing.T) {
+	e := newEnv(t)
+
+	rr := e.do(httptest.NewRequest("GET", "/admin", nil), "")
+	if rr.Code != http.StatusSeeOther || !strings.HasPrefix(rr.Header().Get("Location"), "/admin/login") {
+		t.Fatalf("unauthenticated /admin: %d %s", rr.Code, rr.Header().Get("Location"))
+	}
+	rr = e.do(httptest.NewRequest("POST", "/admin/api/scan", strings.NewReader("{}")), "application/json")
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated API: %d", rr.Code)
+	}
+	rr = e.do(httptest.NewRequest("POST", "/admin/login", strings.NewReader("password=wrong")), "application/x-www-form-urlencoded")
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password: %d", rr.Code)
+	}
+	r := httptest.NewRequest("GET", "/admin", nil)
+	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "9999999999.deadbeef"})
+	if rr := e.do(r, ""); rr.Code != http.StatusSeeOther {
+		t.Fatalf("forged cookie accepted: %d", rr.Code)
+	}
+	if rr := e.admin(httptest.NewRequest("GET", "/admin", nil), ""); rr.Code != http.StatusOK {
+		t.Fatalf("admin dashboard: %d", rr.Code)
+	}
+	if got := safeNext("//evil.example"); got != "/admin" {
+		t.Fatalf("safeNext allowed open redirect: %s", got)
+	}
+}
+
+func TestFullFlow(t *testing.T) {
+	e := newEnv(t)
+
+	// Import students via pasted CSV (with header, a duplicate and an invalid row).
+	body, ct := multipartBody(t, map[string]string{"csv_text": "name,student_code\nAda Lovelace,S001\nAlan Turing,S002\nAda Again,S001\nNoCode\n"}, "", "", "")
+	rr := e.admin(httptest.NewRequest("POST", "/admin/students/import", body), ct)
+	if msg := flashMsg(rr); !strings.Contains(msg, "2 added, 1 already existed, 1 invalid") {
+		t.Fatalf("import msg = %q", msg)
+	}
+
+	// Malicious badge is rejected.
+	body, ct = multipartBody(t, map[string]string{"name": "Bad", "date": "2026-12-01"}, "badge", "b.svg", `<svg onload="alert(1)"/>`)
+	rr = e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)
+	if msg := flashMsg(rr); !strings.HasPrefix(msg, "Badge rejected") {
+		t.Fatalf("bad svg msg = %q", msg)
+	}
+
+	// Good badge is accepted.
+	body, ct = multipartBody(t, map[string]string{"name": "Hackathon", "date": "2026-12-01"}, "badge", "b.svg", sampleSVG)
+	rr = e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)
+	if msg := flashMsg(rr); !strings.Contains(msg, "Created event Hackathon") {
+		t.Fatalf("create event msg = %q", msg)
+	}
+	events, _ := e.app.store.ListEvents()
+	students, _ := e.app.store.ListStudents()
+	if len(events) != 1 || len(students) != 2 {
+		t.Fatalf("events=%d students=%d", len(events), len(students))
+	}
+	ev, ada := events[0], students[0]
+
+	scan := func(code string) scanResponse {
+		b, _ := json.Marshal(scanRequest{EventID: ev.ID, Code: code})
+		rr := e.admin(httptest.NewRequest("POST", "/admin/api/scan", bytes.NewReader(b)), "application/json")
+		var resp scanResponse
+		json.NewDecoder(rr.Body).Decode(&resp)
+		return resp
+	}
+	if r := scan("http://test/p/" + ada.Token); r.Status != "awarded" || r.Name != "Ada Lovelace" || r.Badges != 1 {
+		t.Fatalf("first scan = %+v", r)
+	}
+	if r := scan(strings.ToUpper(ada.Token)); r.Status != "already" {
+		t.Fatalf("second scan = %+v", r)
+	}
+	if r := scan("https://example.com/hello"); r.Status != "unknown" {
+		t.Fatalf("garbage scan = %+v", r)
+	}
+	if r := scan(strings.Repeat("a", 32)); r.Status != "unknown" {
+		t.Fatalf("unknown token scan = %+v", r)
+	}
+
+	// Passport shows ID page + badge page + blank page.
+	rr = e.do(httptest.NewRequest("GET", "/p/"+ada.Token, nil), "")
+	html := rr.Body.String()
+	if rr.Code != 200 || !strings.Contains(html, "Page 2 of 3") || !strings.Contains(html, "Hackathon") || !strings.Contains(html, "— 03 —") {
+		t.Fatalf("passport page: %d\n%s", rr.Code, html)
+	}
+	if rr := e.do(httptest.NewRequest("GET", "/p/"+strings.Repeat("b", 32), nil), ""); rr.Code != 404 {
+		t.Fatalf("unknown passport: %d", rr.Code)
+	}
+
+	// QR and badge endpoints.
+	rr = e.do(httptest.NewRequest("GET", "/p/"+ada.Token+"/qr.png", nil), "")
+	if rr.Code != 200 || rr.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("qr: %d %s", rr.Code, rr.Header().Get("Content-Type"))
+	}
+	rr = e.do(httptest.NewRequest("GET", "/badge/1.svg", nil), "")
+	if rr.Code != 200 || rr.Header().Get("Content-Type") != "image/svg+xml" || !strings.Contains(rr.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("badge: %d %v", rr.Code, rr.Header())
+	}
+
+	// Static assets are embedded.
+	for _, p := range []string{"/static/book.js", "/static/book.css", "/static/scan.js", "/static/vendor/jsQR.js", "/static/fonts/VT323-Regular.ttf"} {
+		if rr := e.do(httptest.NewRequest("GET", p, nil), ""); rr.Code != 200 {
+			t.Errorf("%s: %d", p, rr.Code)
+		}
+	}
+
+	// Admin pages render.
+	for _, p := range []string{"/admin/scan", "/admin/scan?event=1", "/admin/print", "/admin/students.csv"} {
+		if rr := e.admin(httptest.NewRequest("GET", p, nil), ""); rr.Code != 200 {
+			t.Errorf("%s: %d", p, rr.Code)
+		}
+	}
+}
+
+func TestParseToken(t *testing.T) {
+	tok := strings.Repeat("ab", 16)
+	for _, in := range []string{tok, " " + tok + " ", "http://x/p/" + tok, "https://x/p/" + tok + "#1", "https://x/p/" + tok + "/qr.png"} {
+		if got, ok := parseToken(in); !ok || got != tok {
+			t.Errorf("parseToken(%q) = %q, %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"", "abc", tok + "ff", "http://x/q/" + tok + "x"} {
+		if _, ok := parseToken(in); ok {
+			t.Errorf("parseToken(%q) should fail", in)
+		}
+	}
+}

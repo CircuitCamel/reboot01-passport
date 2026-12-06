@@ -1,0 +1,84 @@
+{{define "title"}}Council Admin{{end}}
+{{define "body"}}
+<header class="topbar">
+  <strong>Council Admin</strong>
+  <nav>
+    <a href="/admin/scan">Scanner</a>
+    <a href="/admin/print">Print QR cards</a>
+    <a href="/admin/students.csv">Export CSV</a>
+    <form method="post" action="/admin/logout" class="inline"><button class="link">Log out</button></form>
+  </nav>
+</header>
+<main class="wrap">
+  {{with .Msg}}<p class="flash">{{.}}</p>{{end}}
+
+  <section class="panel">
+    <h2>Events</h2>
+    <form method="post" action="/admin/events" enctype="multipart/form-data" class="grid-form">
+      <label>Event name <input name="name" required maxlength="80"></label>
+      <label>Date <input type="date" name="date" required></label>
+      <label>Badge (SVG, max 1 MB) <input type="file" name="badge" accept=".svg,image/svg+xml" required></label>
+      <button class="btn">Create event</button>
+    </form>
+    {{if .Events}}
+    <ul class="cards">
+      {{range .Events}}
+      <li class="card">
+        <img class="badge-thumb" src="/badge/{{.ID}}.svg" alt="">
+        <div class="card-body">
+          <strong>{{.Name}}</strong>
+          <span class="muted">{{.EventDate}} · {{.AttendeeCount}} attended</span>
+          <div class="actions">
+            <a class="btn small" href="/admin/scan?event={{.ID}}">Scan</a>
+            <form method="post" action="/admin/events/{{.ID}}/delete" class="inline confirm" data-confirm="Delete {{.Name}}? Its badge will be removed from every passport.">
+              <button class="btn small danger">Delete</button>
+            </form>
+          </div>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p class="muted">No events yet.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Students <span class="muted">({{len .Students}})</span></h2>
+    <div class="two-col">
+      <form method="post" action="/admin/students" class="grid-form">
+        <h3>Add one</h3>
+        <label>Full name <input name="name" required maxlength="100"></label>
+        <label>Student ID <input name="student_code" required maxlength="50"></label>
+        <button class="btn">Add student</button>
+      </form>
+      <form method="post" action="/admin/students/import" enctype="multipart/form-data" class="grid-form">
+        <h3>Import CSV</h3>
+        <p class="muted">Columns: <code>name,student_code</code> (header row optional). Existing student IDs are skipped.</p>
+        <label>CSV file <input type="file" name="csv" accept=".csv,text/csv"></label>
+        <label>…or paste <textarea name="csv_text" rows="3" placeholder="Ada Lovelace,S001"></textarea></label>
+        <button class="btn">Import</button>
+      </form>
+    </div>
+    {{if .Students}}
+    <table>
+      <thead><tr><th>Name</th><th>Student ID</th><th>Badges</th><th>Passport</th><th></th></tr></thead>
+      <tbody>
+      {{range .Students}}
+        <tr>
+          <td>{{.Name}}</td>
+          <td>{{.StudentCode}}</td>
+          <td>{{.BadgeCount}}</td>
+          <td><a href="/p/{{.Token}}" target="_blank" rel="noopener">open</a></td>
+          <td>
+            <form method="post" action="/admin/students/{{.ID}}/delete" class="inline confirm" data-confirm="Delete {{.Name}} and their passport?">
+              <button class="btn small danger">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{end}}
+  </section>
+</main>
+<script src="/static/admin.js"></script>
+{{end}}

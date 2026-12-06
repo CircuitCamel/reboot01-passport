@@ -1,0 +1,209 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+)
+
+//go:embed templates static
+var assets embed.FS
+
+type Config struct {
+	Port          string
+	DBPath        string
+	AdminPassword string
+	BaseURL       string
+}
+
+func (c Config) secureCookies() bool { return strings.HasPrefix(c.BaseURL, "https://") }
+
+func loadConfig() (Config, error) {
+	c := Config{
+		Port:          getenv("PORT", "8080"),
+		DBPath:        getenv("DB_PATH", "data/passport.db"),
+		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
+	}
+	c.BaseURL = strings.TrimRight(getenv("BASE_URL", "http://localhost:"+c.Port), "/")
+	if len(c.AdminPassword) < 6 {
+		return c, errors.New("ADMIN_PASSWORD must be set (at least 6 characters)")
+	}
+	return c, nil
+}
+
+func getenv(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+type App struct {
+	cfg        Config
+	store      *Store
+	sessionKey []byte
+	pages      map[string]*template.Template
+}
+
+func NewApp(cfg Config, store *Store) (*App, error) {
+	secret, err := store.Setting("session_secret", newToken)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{cfg: cfg, store: store, sessionKey: sessionKey(secret, cfg.AdminPassword)}
+	if err := a.loadTemplates(); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+var templateFuncs = template.FuncMap{
+	"pad2":  func(n int) string { return fmt.Sprintf("%02d", n) },
+	"upper": strings.ToUpper,
+	"short": func(s string) string {
+		if len(s) > 8 {
+			s = s[:8]
+		}
+		return strings.ToUpper(s)
+	},
+	"date": func(t time.Time) string { return t.Format("2006-01-02") },
+}
+
+func (a *App) loadTemplates() error {
+	a.pages = map[string]*template.Template{}
+	files, err := fs.Glob(assets, "templates/*.html")
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		name := strings.TrimSuffix(strings.TrimPrefix(f, "templates/"), ".html")
+		if name == "base" {
+			continue
+		}
+		t, err := template.New(name).Funcs(templateFuncs).ParseFS(assets, "templates/base.html", f)
+		if err != nil {
+			return fmt.Errorf("template %s: %w", name, err)
+		}
+		a.pages[name] = t
+	}
+	return nil
+}
+
+func (a *App) render(w http.ResponseWriter, r *http.Request, page string, data map[string]any) {
+	t, ok := a.pages[page]
+	if !ok {
+		http.Error(w, "missing template "+page, http.StatusInternalServerError)
+		return
+	}
+	if data == nil {
+		data = map[string]any{}
+	}
+	data["IsAdmin"] = a.isAdmin(r)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := t.ExecuteTemplate(w, "base", data); err != nil {
+		log.Printf("render %s: %v", page, err)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func (a *App) serverError(w http.ResponseWriter, err error) {
+	log.Printf("error: %v", err)
+	http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+}
+
+func (a *App) Routes() http.Handler {
+	mux := http.NewServeMux()
+
+	static, _ := fs.Sub(assets, "static")
+	fileServer := http.StripPrefix("/static/", http.FileServerFS(static))
+	mux.HandleFunc("GET /static/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		fileServer.ServeHTTP(w, r)
+	})
+
+	// Public
+	mux.HandleFunc("GET /{$}", a.handleHome)
+	mux.HandleFunc("GET /p/{token}", a.handlePassport)
+	mux.HandleFunc("GET /p/{token}/qr.png", a.handleQR)
+	mux.HandleFunc("GET /badge/{file}", a.handleBadge)
+
+	// Admin
+	mux.HandleFunc("GET /admin/login", a.handleLoginPage)
+	mux.HandleFunc("POST /admin/login", a.handleLogin)
+	mux.HandleFunc("POST /admin/logout", a.handleLogout)
+	mux.HandleFunc("GET /admin", a.requireAdmin(a.handleDashboard))
+	mux.HandleFunc("POST /admin/students", a.requireAdmin(a.handleCreateStudent))
+	mux.HandleFunc("POST /admin/students/import", a.requireAdmin(a.handleImportStudents))
+	mux.HandleFunc("POST /admin/students/{id}/delete", a.requireAdmin(a.handleDeleteStudent))
+	mux.HandleFunc("GET /admin/students.csv", a.requireAdmin(a.handleExportStudents))
+	mux.HandleFunc("GET /admin/print", a.requireAdmin(a.handlePrint))
+	mux.HandleFunc("POST /admin/events", a.requireAdmin(a.handleCreateEvent))
+	mux.HandleFunc("POST /admin/events/{id}/delete", a.requireAdmin(a.handleDeleteEvent))
+	mux.HandleFunc("GET /admin/scan", a.requireAdmin(a.handleScanPage))
+	mux.HandleFunc("POST /admin/api/scan", a.requireAdmin(a.handleScanAPI))
+
+	return securityHeaders(mux)
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func main() {
+	cfg, err := loadConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	store, err := OpenStore(cfg.DBPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer store.Close()
+
+	app, err := NewApp(cfg, store)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           app.Routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		log.Printf("passport listening on :%s (public URL %s)", cfg.Port, cfg.BaseURL)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv.Shutdown(ctx)
+}

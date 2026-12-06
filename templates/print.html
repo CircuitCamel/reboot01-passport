@@ -1,0 +1,18 @@
+{{define "title"}}Passport QR Cards{{end}}
+{{define "body"}}
+<header class="topbar noprint">
+  <a href="/admin">← Back</a>
+  <span class="muted">Use your browser's print dialog to print these cards.</span>
+</header>
+<main class="print-grid">
+  {{range .Students}}
+  <div class="print-card">
+    <img src="/p/{{.Token}}/qr.png" alt="QR code for {{.Name}}">
+    <strong>{{.Name}}</strong>
+    <span>{{.StudentCode}}</span>
+  </div>
+  {{else}}
+  <p>No students yet.</p>
+  {{end}}
+</main>
+{{end}}

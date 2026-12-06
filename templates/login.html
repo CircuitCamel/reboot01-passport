@@ -1,0 +1,13 @@
+{{define "title"}}Council Login{{end}}
+{{define "bodyclass"}}center{{end}}
+{{define "body"}}
+<main class="panel narrow">
+  <h1>Council Login</h1>
+  {{with .Error}}<p class="flash bad">{{.}}</p>{{end}}
+  <form method="post" action="/admin/login">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <button class="btn">Log in</button>
+  </form>
+</main>
+{{end}}
