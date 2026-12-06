@@ -154,21 +154,32 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("unknown token scan = %+v", r)
 	}
 
-	// Passport shows ID page + badge page + blank page.
-	rr = e.do(httptest.NewRequest("GET", "/p/"+ada.Token, nil), "")
+	// Signed in as Ada, /jawaz shows ID page + badge page + blank page.
+	r := httptest.NewRequest("GET", "/jawaz", nil)
+	r.AddCookie(e.studentCookie(t, &ada))
+	rr = e.do(r, "")
 	html := rr.Body.String()
 	if rr.Code != 200 || !strings.Contains(html, "Page 2 of 3") || !strings.Contains(html, "Hackathon") || !strings.Contains(html, "— 03 —") {
 		t.Fatalf("passport page: %d\n%s", rr.Code, html)
 	}
-	if rr := e.do(httptest.NewRequest("GET", "/p/"+strings.Repeat("b", 32), nil), ""); rr.Code != 404 {
-		t.Fatalf("unknown passport: %d", rr.Code)
+	if strings.Contains(html, ada.Token) {
+		t.Fatal("passport page leaks the token")
 	}
 
-	// QR and badge endpoints.
-	rr = e.do(httptest.NewRequest("GET", "/p/"+ada.Token+"/qr.png", nil), "")
-	if rr.Code != 200 || rr.Header().Get("Content-Type") != "image/png" {
-		t.Fatalf("qr: %d %s", rr.Code, rr.Header().Get("Content-Type"))
+	// Her QR, and the admin's copy for printing, encode just the token.
+	r = httptest.NewRequest("GET", "/jawaz/qr.png", nil)
+	r.AddCookie(e.studentCookie(t, &ada))
+	rr = e.do(r, "")
+	if rr.Code != 200 || rr.Header().Get("Content-Type") != "image/png" || rr.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("qr: %d %v", rr.Code, rr.Header())
 	}
+	if rr := e.admin(httptest.NewRequest("GET", "/admin/students/1/qr.png", nil), ""); rr.Code != 200 {
+		t.Fatalf("admin qr: %d", rr.Code)
+	}
+	if rr := e.do(httptest.NewRequest("GET", "/admin/students/1/qr.png", nil), ""); rr.Code != http.StatusSeeOther {
+		t.Fatalf("admin qr without login: %d", rr.Code)
+	}
+
 	rr = e.do(httptest.NewRequest("GET", "/badge/1.svg", nil), "")
 	if rr.Code != 200 || rr.Header().Get("Content-Type") != "image/svg+xml" || !strings.Contains(rr.Header().Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("badge: %d %v", rr.Code, rr.Header())
@@ -186,6 +197,83 @@ func TestFullFlow(t *testing.T) {
 		if rr := e.admin(httptest.NewRequest("GET", p, nil), ""); rr.Code != 200 {
 			t.Errorf("%s: %d", p, rr.Code)
 		}
+	}
+}
+
+// studentCookie returns a valid signed-in cookie for st.
+func (e *testEnv) studentCookie(t *testing.T, st *Student) *http.Cookie {
+	t.Helper()
+	rr := httptest.NewRecorder()
+	e.app.setStudentSession(rr, st)
+	for _, c := range rr.Result().Cookies() {
+		if c.Name == studentCookie {
+			return c
+		}
+	}
+	t.Fatal("no student cookie set")
+	return nil
+}
+
+func TestPassportAccessControl(t *testing.T) {
+	e := newEnv(t)
+	ada, _ := e.app.store.CreateStudent("Ada Lovelace", "ada")
+	alan, _ := e.app.store.CreateStudent("Alan Turing", "alan")
+
+	get := func(path string, c *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		if c != nil {
+			r.AddCookie(c)
+		}
+		return e.do(r, "")
+	}
+	redirectsHome := func(name string, rr *httptest.ResponseRecorder) {
+		t.Helper()
+		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/" {
+			t.Errorf("%s: got %d %q, want redirect to /", name, rr.Code, rr.Header().Get("Location"))
+		}
+	}
+
+	// Signed out: no passport, no QR.
+	redirectsHome("no cookie", get("/jawaz", nil))
+	redirectsHome("no cookie qr", get("/jawaz/qr.png", nil))
+
+	// Old token URLs are gone.
+	if rr := get("/p/"+ada.Token, nil); rr.Code != http.StatusNotFound {
+		t.Errorf("/p/{token} still served: %d", rr.Code)
+	}
+
+	// Knowing someone's token (e.g. from their QR) isn't enough to sign in as them.
+	redirectsHome("raw token cookie", get("/jawaz", &http.Cookie{Name: studentCookie, Value: ada.Token}))
+	good := e.studentCookie(t, ada)
+	parts := strings.Split(good.Value, ".")
+	forged := &http.Cookie{Name: studentCookie, Value: alan.Token + "." + parts[1] + "." + parts[2]}
+	redirectsHome("ada's signature on alan's token", get("/jawaz", forged))
+	expired := &http.Cookie{Name: studentCookie, Value: ada.Token + ".1." + e.app.signStudent(ada.Token, 1)}
+	redirectsHome("expired", get("/jawaz", expired))
+
+	// Each student sees only their own passport.
+	if body := get("/jawaz", good).Body.String(); !strings.Contains(body, "Ada Lovelace") || strings.Contains(body, "Alan Turing") {
+		t.Error("ada's session didn't show exactly ada's passport")
+	}
+	if body := get("/jawaz", e.studentCookie(t, alan)).Body.String(); !strings.Contains(body, "Alan Turing") || strings.Contains(body, "Ada Lovelace") {
+		t.Error("alan's session didn't show exactly alan's passport")
+	}
+
+	// Deleting the student ends their session.
+	e.app.store.DeleteStudent(ada.ID)
+	redirectsHome("deleted student", get("/jawaz", good))
+
+	// Sign out clears the cookie.
+	r := httptest.NewRequest("POST", "/signout", nil)
+	rr := e.do(r, "")
+	cleared := false
+	for _, c := range rr.Result().Cookies() {
+		if c.Name == studentCookie && c.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Error("sign out didn't clear the session cookie")
 	}
 }
 

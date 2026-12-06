@@ -21,7 +21,6 @@ import (
 
 const (
 	oauthCookie    = "passport_oauth"
-	studentCookie  = "passport_me"
 	oauthCookieTTL = 10 * time.Minute
 )
 
@@ -112,17 +111,8 @@ func (a *App) handleGiteaCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Remember the passport on this device so the home page can link to it.
-	http.SetCookie(w, &http.Cookie{
-		Name:     studentCookie,
-		Value:    st.Token,
-		Path:     "/",
-		MaxAge:   int((365 * 24 * time.Hour).Seconds()),
-		HttpOnly: true,
-		Secure:   a.cfg.secureCookies(),
-		SameSite: http.SameSiteLaxMode,
-	})
-	http.Redirect(w, r, "/p/"+st.Token, http.StatusSeeOther)
+	a.setStudentSession(w, st)
+	http.Redirect(w, r, "/jawaz", http.StatusSeeOther)
 }
 
 // giteaExchange trades the authorization code for a token and fetches userinfo.
@@ -177,10 +167,4 @@ func doJSON(req *http.Request, v any) error {
 		return fmt.Errorf("HTTP %d: %.200s", resp.StatusCode, body)
 	}
 	return json.Unmarshal(body, v)
-}
-
-// handleSignOut forgets the remembered passport on this device.
-func (a *App) handleSignOut(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: studentCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.cfg.secureCookies(), SameSite: http.SameSiteLaxMode})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

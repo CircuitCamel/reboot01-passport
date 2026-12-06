@@ -10,7 +10,7 @@
 
     {{if eq .Kind "id"}}
       <h1 class="title">Student Passport</h1>
-      <div class="qr-frame"><img src="/p/{{$s.Token}}/qr.png" alt="Your passport QR code" width="256" height="256"></div>
+      <div class="qr-frame"><img src="/jawaz/qr.png" alt="Your passport QR code" width="256" height="256"></div>
       <dl class="id-fields">
         <dt>Name</dt><dd>{{$s.Name}}</dd>
         <dt>Username</dt><dd>{{$s.StudentCode}}</dd>
@@ -41,6 +41,9 @@
     <svg viewBox="0 0 11 9" shape-rendering="crispEdges" aria-hidden="true"><path d="M6 0h1v9H6zM7 1h1v7H7zM8 2h1v5H8zM0 3h10v3H0zM10 4h1v1h-1z"/></svg>
   </button>
 </main>
-<p class="under-book">{{.Badges}} badge{{if ne .Badges 1}}s{{end}} collected · ← → to flip</p>
+<div class="under-book">
+  <span>{{.Badges}} badge{{if ne .Badges 1}}s{{end}} collected · ← → to flip</span>
+  <form method="post" action="/signout"><button class="link">Sign out</button></form>
+</div>
 <script src="/static/book.js"></script>
 {{end}}

@@ -242,6 +242,16 @@ func (s *Store) CreateStudent(name, code string) (*Student, error) {
 	return &Student{ID: id, PassportNo: no, Token: tok, Name: name, StudentCode: code, CreatedAt: time.Now()}, nil
 }
 
+func (s *Store) StudentByID(id int64) (*Student, error) {
+	var st Student
+	err := s.db.QueryRow(`SELECT id, passport_no, token, name, student_code, created_at FROM students WHERE id = ?`, id).
+		Scan(&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &st, err
+}
+
 func (s *Store) StudentByToken(tok string) (*Student, error) {
 	var st Student
 	err := s.db.QueryRow(`SELECT id, passport_no, token, name, student_code, created_at FROM students WHERE token = ?`, tok).

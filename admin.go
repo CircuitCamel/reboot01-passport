@@ -145,11 +145,29 @@ func (a *App) handleExportStudents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="passports.csv"`)
 	cw := csv.NewWriter(w)
-	cw.Write([]string{"passport_no", "name", "student_code", "badges", "passport_url"})
+	cw.Write([]string{"passport_no", "name", "student_code", "badges"})
 	for _, s := range students {
-		cw.Write([]string{fmt.Sprintf("%05d", s.PassportNo), s.Name, s.StudentCode, strconv.Itoa(s.BadgeCount), a.passportURL(s.Token)})
+		cw.Write([]string{fmt.Sprintf("%05d", s.PassportNo), s.Name, s.StudentCode, strconv.Itoa(s.BadgeCount)})
 	}
 	cw.Flush()
+}
+
+// handleStudentQR serves any student's QR code, for the printable cards.
+func (a *App) handleStudentQR(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	st, err := a.store.StudentByID(id)
+	if errors.Is(err, ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		a.serverError(w, err)
+		return
+	}
+	a.writeQR(w, st)
 }
 
 func (a *App) handlePrint(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +244,8 @@ func (a *App) handleScanPage(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, "scan", data)
 }
 
+// Current QR codes hold just the token; older printed cards hold a /p/{token}
+// URL, which is still accepted so those cards keep working at the scanner.
 var tokenRe = regexp.MustCompile(`(?i)(?:^|/p/)([0-9a-f]{32})(?:$|[/?#])`)
 
 // parseToken accepts either a bare token or a full passport URL.

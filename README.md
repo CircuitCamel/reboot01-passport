@@ -1,9 +1,10 @@
 # reboot01 passport
 
-A digital event passport for students. Every student gets a unique passport
-link and QR code. Council members scan the QR at events and the student earns
-that event's badge, which shows up on its own page of their passport — a
-pixel-art book you flip through with arrows, ← → keys, or swipes.
+A digital event passport for students. Students sign in with their reboot01
+account and open their passport at `/jawaz`, which holds a unique QR code.
+Council members scan the QR at events and the student earns that event's badge,
+which shows up on its own page of their passport — a pixel-art book you flip
+through with arrows, ← → keys, or swipes.
 
 - **Backend:** Go (stdlib `net/http` + `html/template`), SQLite via
   `modernc.org/sqlite` (pure Go, no cgo). Everything (templates, CSS, JS, font)
@@ -22,11 +23,11 @@ Open http://localhost:8080/admin and log in with that password.
 1. **Create an event** — name, date, and an SVG badge (see `examples/badge-welcome.svg`).
 2. **Students** — they sign in with reboot01 themselves, or add/import them
    ahead of time with their reboot01 username as `student_code` (`examples/students.csv`).
-3. **Share passports** — each student's link is on the admin page; *Export CSV*
-   gives every name + link (for emailing), *Print QR cards* prints QR cards.
+3. **Students open their passport** at `/jawaz` after signing in. *Print QR cards*
+   prints cards for students who want a paper copy of their QR.
 4. **Scan at the event** — *Scanner* → pick the event → *Start camera*.
    Green = badge awarded, yellow = already had it, red = unknown code.
-   You can also paste a link/code into the box under the camera.
+   You can also type/paste a code into the box under the camera.
 
 ## Configuration (env vars)
 
@@ -46,8 +47,12 @@ Use `ENV_FILE=path` to load a different file.
 ## Sign in with reboot01
 
 Students sign in with their reboot01 (Gitea) account at `/` → **Sign in with reboot01**.
-The app finds or creates their passport and sends them to it; the device remembers it
-so the home page shows **Open my passport** next time.
+The app finds or creates their passport and sends them to `/jawaz`.
+
+**Privacy:** `/jawaz` always shows the passport of whoever is signed in — there are no
+per-student URLs, so a student can only ever see their own passport. The session is a
+signed cookie (valid 90 days, *Sign out* under the book ends it). The QR code contains
+only a scan code, not a link: scanning it can award a badge but can't open the passport.
 
 Setup (once):
 
@@ -133,13 +138,15 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 | Route | Who | What |
 |---|---|---|
 | `GET /login` → `GET /auth/callback` | public | Sign in with reboot01 (Gitea OAuth2) |
-| `GET /p/{token}` | public (secret link) | Passport book |
-| `GET /p/{token}/qr.png` | public | QR code encoding the passport URL |
+| `GET /jawaz` | signed-in student | Their own passport book (else redirect to `/`) |
+| `GET /jawaz/qr.png` | signed-in student | Their QR code |
+| `POST /signout` | student | End the student session |
 | `GET /badge/{id}.svg` | public | Event badge |
 | `GET /admin` | admin | Events, students, import |
 | `GET /admin/scan?event={id}` | admin | Camera scanner |
 | `POST /admin/api/scan` | admin | `{"event_id":1,"code":"<url or token>"}` → `{"status":"awarded"\|"already"\|"unknown"\|"bad_event", ...}` |
-| `GET /admin/students.csv` | admin | Export names + passport links |
+| `GET /admin/students.csv` | admin | Export passport numbers, names, usernames, badge counts |
+| `GET /admin/students/{id}/qr.png` | admin | A student's QR (for printed cards) |
 | `GET /admin/print` | admin | Printable QR cards |
 
 ## Third-party assets

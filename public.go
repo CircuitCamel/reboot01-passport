@@ -9,84 +9,31 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
-func (a *App) passportURL(token string) string { return a.cfg.BaseURL + "/p/" + token }
-
 func (a *App) handleHome(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"GiteaEnabled": a.cfg.giteaEnabled()}
-	if c, err := r.Cookie(studentCookie); err == nil {
-		if tok, ok := parseToken(c.Value); ok {
-			if st, err := a.store.StudentByToken(tok); err == nil {
-				data["Me"] = st
-			}
-		}
-	}
-	a.render(w, r, "home", data)
-}
-
-// Page is one page of the passport book.
-type Page struct {
-	Number int
-	Kind   string // "id", "badge", "blank"
-	Stamp  Stamp
-}
-
-func (a *App) lookupStudent(w http.ResponseWriter, r *http.Request) (*Student, bool) {
-	tok, ok := parseToken(r.PathValue("token"))
-	if !ok {
-		http.NotFound(w, r)
-		return nil, false
-	}
-	st, err := a.store.StudentByToken(tok)
-	if errors.Is(err, ErrNotFound) {
-		http.NotFound(w, r)
-		return nil, false
-	} else if err != nil {
-		a.serverError(w, err)
-		return nil, false
-	}
-	return st, true
-}
-
-func (a *App) handlePassport(w http.ResponseWriter, r *http.Request) {
-	st, ok := a.lookupStudent(w, r)
-	if !ok {
-		return
-	}
-	stamps, err := a.store.Stamps(st.ID)
+	st, err := a.currentStudent(r)
 	if err != nil {
 		a.serverError(w, err)
 		return
 	}
-	pages := []Page{{Kind: "id"}}
-	for _, s := range stamps {
-		pages = append(pages, Page{Kind: "badge", Stamp: s})
+	if st != nil {
+		data["Me"] = st
 	}
-	pages = append(pages, Page{Kind: "blank"})
-	for i := range pages {
-		pages[i].Number = i + 1
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Robots-Tag", "noindex")
-	a.render(w, r, "passport", map[string]any{
-		"Student": st,
-		"Pages":   pages,
-		"Total":   len(pages),
-		"Badges":  len(stamps),
-	})
+	a.render(w, r, "home", data)
 }
 
-func (a *App) handleQR(w http.ResponseWriter, r *http.Request) {
-	st, ok := a.lookupStudent(w, r)
-	if !ok {
-		return
-	}
-	png, err := qrcode.Encode(a.passportURL(st.Token), qrcode.Medium, 512)
+// writeQR renders a student's QR code. It holds only the scan code (the
+// passport token), not a link: scanning it can award a badge but can't be
+// used to open the passport, which needs the student's own sign-in.
+func (a *App) writeQR(w http.ResponseWriter, st *Student) {
+	png, err := qrcode.Encode(st.Token, qrcode.Medium, 512)
 	if err != nil {
 		a.serverError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	// Same URL for every student on a shared device, so never cache it.
+	w.Header().Set("Cache-Control", "no-store")
 	w.Write(png)
 }
 

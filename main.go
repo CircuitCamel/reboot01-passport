@@ -63,7 +63,8 @@ func getenv(k, def string) string {
 type App struct {
 	cfg        Config
 	store      *Store
-	sessionKey []byte
+	sessionKey []byte // signs admin sessions
+	studentKey []byte // signs student sessions
 	pages      map[string]*template.Template
 }
 
@@ -72,7 +73,12 @@ func NewApp(cfg Config, store *Store) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, store: store, sessionKey: sessionKey(secret, cfg.AdminPassword)}
+	a := &App{
+		cfg:        cfg,
+		store:      store,
+		sessionKey: sessionKey(secret, cfg.AdminPassword),
+		studentKey: studentKey(secret),
+	}
 	if err := a.loadTemplates(); err != nil {
 		return nil, err
 	}
@@ -145,8 +151,8 @@ func (a *App) Routes() http.Handler {
 
 	// Public
 	mux.HandleFunc("GET /{$}", a.handleHome)
-	mux.HandleFunc("GET /p/{token}", a.handlePassport)
-	mux.HandleFunc("GET /p/{token}/qr.png", a.handleQR)
+	mux.HandleFunc("GET /jawaz", a.handlePassport)
+	mux.HandleFunc("GET /jawaz/qr.png", a.handleMyQR)
 	mux.HandleFunc("GET /badge/{file}", a.handleBadge)
 	mux.HandleFunc("GET /login", a.handleGiteaLogin)
 	mux.HandleFunc("GET /auth/callback", a.handleGiteaCallback)
@@ -160,6 +166,7 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("POST /admin/students", a.requireAdmin(a.handleCreateStudent))
 	mux.HandleFunc("POST /admin/students/import", a.requireAdmin(a.handleImportStudents))
 	mux.HandleFunc("POST /admin/students/{id}/delete", a.requireAdmin(a.handleDeleteStudent))
+	mux.HandleFunc("GET /admin/students/{id}/qr.png", a.requireAdmin(a.handleStudentQR))
 	mux.HandleFunc("GET /admin/students.csv", a.requireAdmin(a.handleExportStudents))
 	mux.HandleFunc("GET /admin/print", a.requireAdmin(a.handlePrint))
 	mux.HandleFunc("POST /admin/events", a.requireAdmin(a.handleCreateEvent))

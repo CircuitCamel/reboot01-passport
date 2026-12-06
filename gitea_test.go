@@ -151,7 +151,7 @@ func TestGiteaSignIn(t *testing.T) {
 
 	// Happy path: passport is created and the student is redirected to it.
 	rr = callback("code=good-code&state="+q.Get("state"), true)
-	if rr.Code != http.StatusSeeOther || !strings.HasPrefix(rr.Header().Get("Location"), "/p/") {
+	if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/jawaz" {
 		t.Fatalf("callback: %d %s %s", rr.Code, rr.Header().Get("Location"), rr.Body.String())
 	}
 	if seen.Get("code_verifier") != verifier || seen.Get("client_secret") != "csecret" {
@@ -171,7 +171,7 @@ func TestGiteaSignIn(t *testing.T) {
 	}
 	r := httptest.NewRequest("GET", "/", nil)
 	r.AddCookie(me)
-	if body := serve(r).Body.String(); !strings.Contains(body, "/p/"+students[0].Token) {
+	if body := serve(r).Body.String(); !strings.Contains(body, `href="/jawaz"`) {
 		t.Fatal("home page doesn't link to remembered passport")
 	}
 }

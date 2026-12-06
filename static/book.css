@@ -97,7 +97,9 @@ body.book-bg {
 .page.turn-prev { animation: turn-prev .16s steps(4) both; }
 @media (prefers-reduced-motion: reduce) { .page.turn-next, .page.turn-prev { animation: none; } }
 
-.under-book { color: #b9a982; margin: 8px 0 0; font-size: 1.05rem; }
+.under-book { color: #b9a982; margin: 8px 0 0; font-size: 1.05rem; display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: center; align-items: center; }
+.under-book form { margin: 0; }
+.under-book .link { color: #b9a982; }
 
 @media (max-width: 420px) {
   .book { min-height: 480px; }

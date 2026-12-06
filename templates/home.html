@@ -6,14 +6,13 @@
   {{with .Error}}<p class="flash bad">{{.}}</p>{{end}}
   {{if .Me}}
     <p>Welcome back, {{.Me.Name}}!</p>
-    <p><a class="btn big" href="/p/{{.Me.Token}}">Open my passport</a></p>
+    <p><a class="btn big" href="/jawaz">Open my passport</a></p>
     <form method="post" action="/signout" class="inline"><button class="link muted">Not you? Sign out</button></form>
   {{else if .GiteaEnabled}}
     <p>Collect a badge at every student council event.</p>
     <p><a class="btn big" href="/login">Sign in with reboot01</a></p>
   {{else}}
-    <p>Open your personal passport link (or scan your QR code) to see your badges.</p>
+    <p>Student sign-in isn't available yet. Check back soon!</p>
   {{end}}
-  <p class="muted"><a href="/admin">Council login</a></p>
 </main>
 {{end}}
