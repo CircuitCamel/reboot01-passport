@@ -6,6 +6,7 @@
   var THEMES = ['intra-dark', 'intra-light', 'pixel'];
   var LABELS = { 'intra-dark': 'Dark', 'intra-light': 'Light', 'pixel': 'Pixel' };
   var root = document.documentElement;
+  root.classList.add('js'); // lets CSS hide things that only work with JavaScript
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
 
   function saved() {

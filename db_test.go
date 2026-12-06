@@ -42,11 +42,11 @@ func TestStudentsAndAward(t *testing.T) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 
-	ev, err := s.CreateEvent("Hackathon", "2026-12-01", []byte(sampleSVG))
+	ev, err := s.CreateEvent(EventInput{Name: "Hackathon", Date: "2026-12-01"}, []byte(sampleSVG))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateEvent("Bad date", "12/01/2026", []byte(sampleSVG)); err == nil {
+	if _, err := s.CreateEvent(EventInput{Name: "Bad date", Date: "12/01/2026"}, []byte(sampleSVG)); err == nil {
 		t.Fatal("expected date validation error")
 	}
 
@@ -60,7 +60,7 @@ func TestStudentsAndAward(t *testing.T) {
 	}
 
 	stamps, err := s.Stamps(st.ID)
-	if err != nil || len(stamps) != 1 || stamps[0].EventName != "Hackathon" {
+	if err != nil || len(stamps) != 1 || stamps[0].Name != "Hackathon" {
 		t.Fatalf("stamps = %+v, %v", stamps, err)
 	}
 

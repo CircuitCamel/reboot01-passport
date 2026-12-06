@@ -43,12 +43,31 @@ func (a *App) handleBadge(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	svg, err := a.store.BadgeSVG(id)
+	ev, err := a.store.EventByID(id)
 	if errors.Is(err, ErrNotFound) {
 		http.NotFound(w, r)
 		return
 	} else if err != nil {
 		a.serverError(w, err)
+		return
+	}
+	var svg []byte
+	if _, ok := stampDesign(ev.Stamp); ok {
+		// Built-in stamp design, rendered from its component.
+		html, err := a.renderStamp(ev.Stamp, dmy(ev.EventDate))
+		if err != nil {
+			a.serverError(w, err)
+			return
+		}
+		svg = []byte(html)
+	} else {
+		if svg, err = a.store.BadgeSVG(id); err != nil {
+			a.serverError(w, err)
+			return
+		}
+	}
+	if len(svg) == 0 {
+		http.NotFound(w, r)
 		return
 	}
 	h := w.Header()

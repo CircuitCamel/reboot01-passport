@@ -1,0 +1,66 @@
+{{/* ID page (p. 01). Data: IDView (see passport.go). */}}
+{{define "pp/id"}}
+<div class="pp-page pp-paper pp-id-page">
+  {{template "pp/waves-id"}}
+  <svg class="pp-id-rosette" aria-hidden="true" viewBox="0 0 200 200">
+    <g fill="none" stroke="#13213C" stroke-width="0.7">{{template "pp/rosette-paths"}}</g>
+  </svg>
+
+  <div class="pp-id-layout">
+    <div class="pp-id-body">
+      <div class="pp-id-head">
+        <div class="pp-id-brand">
+          <img src="/static/brand/reboot01-mark.webp" alt="Reboot01" class="pp-id-mark">
+          <div class="pp-id-brand-text">
+            <span class="pp-id-title">EVENT PASSPORT</span>
+            <span class="pp-id-sub">REBOOT01 CODING INSTITUTE</span>
+          </div>
+        </div>
+        <span lang="ar" dir="rtl" class="pp-ar pp-id-ar">جواز الفعاليات</span>
+      </div>
+
+      <div class="pp-id-codes">
+        <div class="pp-field"><span class="pp-label">Type</span><span class="pp-val-mono">EV</span></div>
+        <div class="pp-field"><span class="pp-label">Code</span><span class="pp-val-mono">BHR</span></div>
+        <div class="pp-field"><span class="pp-label">Passport no.</span><span class="pp-val-mono">{{.PassportNo}}</span></div>
+      </div>
+
+      <div class="pp-id-grid">
+        <div class="pp-photo-wrap">
+          <div class="pp-photo">
+            <svg viewBox="0 0 60 70" aria-hidden="true" fill="none" stroke="#7C8F97" stroke-width="1.6"><circle cx="30" cy="27" r="11.5"></circle><path d="M7 71c2-14 11.5-22 23-22s21 8 23 22"></path></svg>
+          </div>
+          <span class="pp-photo-label">PHOTO</span>
+          <div class="pp-seal" aria-hidden="true"><img src="/static/brand/reboot01-mark.webp" alt=""></div>
+        </div>
+
+        <dl class="pp-id-fields">
+          <div class="pp-field"><dt class="pp-label">Surname</dt><dd class="pp-val pp-upper">{{.Surname}}</dd></div>
+          <div class="pp-field"><dt class="pp-label">Given names</dt><dd class="pp-val pp-upper">{{.GivenNames}}</dd></div>
+          <div class="pp-field"><dt class="pp-label">Login</dt><dd class="pp-val-login">{{.Login}}</dd></div>
+          <div class="pp-field"><dt class="pp-label">Cohort</dt><dd class="pp-val">{{.Cohort}}</dd></div>
+          <div class="pp-id-dates">
+            <div class="pp-field"><dt class="pp-label">Date of issue</dt><dd class="pp-val-date">{{.Issued}}</dd></div>
+            <div class="pp-field"><dt class="pp-label">Valid until</dt><dd class="pp-val-sm">Graduation</dd></div>
+          </div>
+        </dl>
+      </div>
+
+      <div class="pp-id-sign">
+        <div class="pp-sign">
+          <span class="pp-label">Holder's signature</span>
+          <div class="pp-sign-line"></div>
+        </div>
+        <div class="pp-ghost" aria-hidden="true">
+          <svg viewBox="0 0 60 70" fill="none" stroke="#A7B8BE" stroke-width="2.4"><circle cx="30" cy="27" r="11.5"></circle><path d="M7 71c2-14 11.5-22 23-22s21 8 23 22"></path></svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="pp-mrz" role="img" aria-label="Machine readable zone">
+      <div>{{.MRZ1}}</div>
+      <div>{{.MRZ2}}</div>
+    </div>
+  </div>
+</div>
+{{end}}

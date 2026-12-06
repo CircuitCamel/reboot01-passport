@@ -91,13 +91,6 @@ func (a *App) requireStudent(w http.ResponseWriter, r *http.Request) (*Student, 
 	return st, true
 }
 
-// Page is one page of the passport book.
-type Page struct {
-	Number int
-	Kind   string // "id", "badge", "blank"
-	Stamp  Stamp
-}
-
 func (a *App) handlePassport(w http.ResponseWriter, r *http.Request) {
 	st, ok := a.requireStudent(w, r)
 	if !ok {
@@ -108,21 +101,11 @@ func (a *App) handlePassport(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, err)
 		return
 	}
-	pages := []Page{{Kind: "id"}}
-	for _, s := range stamps {
-		pages = append(pages, Page{Kind: "badge", Stamp: s})
-	}
-	pages = append(pages, Page{Kind: "blank"})
-	for i := range pages {
-		pages[i].Number = i + 1
-	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex")
 	a.render(w, r, "passport", map[string]any{
-		"Student":      st,
-		"Pages":        pages,
-		"Total":        len(pages),
-		"Badges":       len(stamps),
+		"P":            buildPassportView(st, stamps),
+		"PassportNo":   passportNumber(st.PassportNo),
 		"AppleWallet":  a.apple != nil,
 		"GoogleWallet": a.google != nil,
 	})

@@ -2,9 +2,10 @@
 
 A digital event passport for students. Students sign in with their reboot01
 account and open their passport at `/jawaz`, which holds a unique QR code.
-Council members scan the QR at events and the student earns that event's badge,
-which shows up on its own page of their passport — a pixel-art book you flip
-through with arrows, ← → keys, or swipes.
+Council members scan the QR at events and the student earns that event's stamp,
+which shows up on its own page of their passport. The passport opens like a real
+one: cover → inside cover + ID page → a page per event, flipped with
+Previous/Next, ← → keys, swipes, or the "Stamps in this passport" list.
 
 - **Backend:** Go (stdlib `net/http` + `html/template`), SQLite via
   `modernc.org/sqlite` (pure Go, no cgo). Everything (templates, CSS, JS, font)
@@ -20,7 +21,8 @@ make run
 
 Open http://localhost:8080/admin and log in with that password.
 
-1. **Create an event** — name, date, and an SVG badge (see `examples/badge-welcome.svg`).
+1. **Create an event** — name, date, a stamp design (or your own SVG badge, see
+   `examples/badge-welcome.svg`), and optionally tagline, venue and organiser.
 2. **Students** — they sign in with reboot01 themselves, or add/import them
    ahead of time with their reboot01 username as `student_code` (`examples/students.csv`).
 3. **Students open their passport** at `/jawaz` after signing in. *Print QR cards*
@@ -172,10 +174,41 @@ A button at the top right of every page switches between three themes:
 
 New visitors get Dark or Light to match their device setting; once someone presses
 the button, their choice is remembered in that browser. All colors are CSS variables
-in `static/style.css` (`:root[data-theme=…]` blocks), with passport-specific ones in
-`static/book.css`.
+in `static/style.css` (`:root[data-theme=…]` blocks), with passport-page ones in
+`static/passport.css`. The passport pages themselves keep the design's colors in
+every theme; the page around them follows the theme.
+
+## The passport page (`/jawaz`)
+
+Everything on it comes from data, not markup:
+
+| Where | Shows | From |
+|---|---|---|
+| ID page | Surname, given names | the student's name (last word is the surname, with particles like *Al*, *bin*, *van* kept with it) |
+| ID page | Login, cohort, date of issue | `student_code`, `cohort`, when the passport was created |
+| ID page | Passport no. `R01-000000` and the machine-readable lines | the passport number (same number as `#00000` in admin) |
+| Stamp pages | One page per event attended, in the order earned | attendance |
+| Stamp pages | Stamp, name, tagline, date (DD.MM.YYYY), venue, "verified by", stamp no. | the event |
+
+Empty pages fill out the last spread, so there is always room for the next stamp.
+The "Show check-in QR" button opens the QR students show at events.
+
+Templates: `templates/passport.html` (page), `templates/passport/` (cover, inside
+cover, ID page, stamp page, shared line art), `passport.go` (builds the page data),
+`static/passport.css` / `static/passport.js`.
+
+## Stamp designs
+
+Each built-in stamp is its own component in `templates/stamps/<key>.html`: a full-size
+SVG (`stamp/<key>`, given the event date) and a small icon for the stamp list
+(`stamp-icon/<key>`). Built in: `piscine-go`, `hackathon`, `piscine-js`, `game-jam`,
+`tech-talk`, `demo-day`. To add one, create a new file with both defines and add a line
+to `stampDesigns` in `passport.go` (key, name, default tagline, two-letter code, ink
+color). The app refuses to start if a listed design has no template.
 
 ## Badges
+
+Events can use an uploaded SVG instead of a built-in stamp design.
 
 - Upload one SVG per event (max 1 MB). Give it a `viewBox` so it scales to fill the page.
 - SVGs with scripts, event handlers, `<foreignObject>` or external links are rejected.
@@ -184,11 +217,11 @@ in `static/style.css` (`:root[data-theme=…]` blocks), with passport-specific o
 ## CSV import format
 
 ```csv
-name,student_code
-Ada Lovelace,S001
+name,student_code,cohort
+Ada Lovelace,S001,Cohort 2025
 ```
 
-The header row is optional. `student_code` should be the student's reboot01 username so their sign-in links to it.
+The header row and the `cohort` column are optional. `student_code` should be the student's reboot01 username so their sign-in links to it.
 Rows whose `student_code` already exists are skipped.
 
 ## Development
@@ -224,5 +257,7 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 
 - [VT323](https://fonts.google.com/specimen/VT323) font — SIL Open Font License (`static/fonts/OFL.txt`)
 - [smallstep/pkcs7](https://github.com/smallstep/pkcs7) — MIT, signs Apple Wallet passes
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), [Noto Kufi Arabic](https://fonts.google.com/noto/specimen/Noto+Kufi+Arabic) — SIL Open Font License (`static/fonts/*-LICENSE.txt`), used by the passport page
+- Reboot01 logo and favicon (`static/brand/`) — Reboot01's own marks
 - [IBM Plex Sans / Mono](https://github.com/IBM/plex) fonts — SIL Open Font License (`static/fonts/IBM-Plex-LICENSE.txt`)
 - [jsQR](https://github.com/cozmo/jsQR) 1.4.0 — Apache 2.0 (`static/vendor/jsQR-LICENSE.txt`), loaded only when the browser lacks `BarcodeDetector`

@@ -25,6 +25,7 @@ type Student struct {
 	Token       string
 	Name        string
 	StudentCode string
+	Cohort      string
 	CreatedAt   time.Time
 	BadgeCount  int
 }
@@ -33,15 +34,18 @@ type Event struct {
 	ID            int64
 	Name          string
 	EventDate     string // YYYY-MM-DD
+	Tagline       string
+	Venue         string
+	Organiser     string
+	Stamp         string // built-in stamp design key ("" = uploaded SVG only)
+	HasBadge      bool   // an SVG badge was uploaded
 	CreatedAt     time.Time
 	AttendeeCount int
 }
 
-// Stamp is a badge earned by a student (one passport page).
+// Stamp is an event a student attended (one passport page).
 type Stamp struct {
-	EventID   int64
-	EventName string
-	EventDate string
+	Event
 	ScannedAt time.Time
 }
 
@@ -147,8 +151,29 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	_, err = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS students_passport_no ON students(passport_no)`)
-	return err
+	if _, err := s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS students_passport_no ON students(passport_no)`); err != nil {
+		return err
+	}
+
+	// Passport page details (all optional text).
+	for _, c := range []struct{ table, col string }{
+		{"students", "cohort"},
+		{"events", "tagline"},
+		{"events", "venue"},
+		{"events", "organiser"},
+		{"events", "stamp"},
+	} {
+		has, err := s.hasColumn(c.table, c.col)
+		if err != nil {
+			return err
+		}
+		if !has {
+			if _, err := s.db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) hasColumn(table, col string) (bool, error) {
@@ -242,31 +267,34 @@ func (s *Store) CreateStudent(name, code string) (*Student, error) {
 	return &Student{ID: id, PassportNo: no, Token: tok, Name: name, StudentCode: code, CreatedAt: time.Now()}, nil
 }
 
-func (s *Store) StudentByID(id int64) (*Student, error) {
+const studentCols = `id, passport_no, token, name, student_code, cohort, created_at`
+
+type rowScanner interface{ Scan(dest ...any) error }
+
+func scanStudent(row rowScanner, extra ...any) (*Student, error) {
 	var st Student
-	err := s.db.QueryRow(`SELECT id, passport_no, token, name, student_code, created_at FROM students WHERE id = ?`, id).
-		Scan(&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt)
+	dest := append([]any{&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.Cohort, &st.CreatedAt}, extra...)
+	err := row.Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return &st, err
+}
+
+func (s *Store) StudentByID(id int64) (*Student, error) {
+	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students WHERE id = ?`, id))
 }
 
 func (s *Store) StudentByToken(tok string) (*Student, error) {
-	var st Student
-	err := s.db.QueryRow(`SELECT id, passport_no, token, name, student_code, created_at FROM students WHERE token = ?`, tok).
-		Scan(&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return &st, err
+	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students WHERE token = ?`, tok))
 }
 
-// StudentForGitea returns the passport for a reboot01 (Gitea) account:
-//  1. the student already linked to this account, else
-//  2. an admin-imported student whose student code equals the username
-//     (case-insensitive) and isn't linked yet — it gets linked now, else
-//  3. a brand-new student.
+// SetStudentCohort records which cohort a student belongs to (shown on the ID page).
+func (s *Store) SetStudentCohort(id int64, cohort string) error {
+	_, err := s.db.Exec(`UPDATE students SET cohort = ? WHERE id = ?`, strings.TrimSpace(cohort), id)
+	return err
+}
+
 func (s *Store) StudentForGitea(sub, username, name string) (*Student, error) {
 	sub, username, name = strings.TrimSpace(sub), strings.TrimSpace(username), strings.TrimSpace(name)
 	if sub == "" || username == "" {
@@ -275,15 +303,8 @@ func (s *Store) StudentForGitea(sub, username, name string) (*Student, error) {
 	if name == "" {
 		name = username
 	}
-	const cols = `id, passport_no, token, name, student_code, created_at`
-	scan := func(row *sql.Row) (*Student, error) {
-		var st Student
-		err := row.Scan(&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return &st, err
-	}
+	const cols = studentCols
+	scan := func(row *sql.Row) (*Student, error) { return scanStudent(row) }
 
 	st, err := scan(s.db.QueryRow(`SELECT `+cols+` FROM students WHERE gitea_sub = ?`, sub))
 	if !errors.Is(err, ErrNotFound) {
@@ -310,7 +331,7 @@ func (s *Store) StudentForGitea(sub, username, name string) (*Student, error) {
 
 func (s *Store) ListStudents() ([]Student, error) {
 	rows, err := s.db.Query(`
-		SELECT s.id, s.passport_no, s.token, s.name, s.student_code, s.created_at, COUNT(a.event_id)
+		SELECT s.id, s.passport_no, s.token, s.name, s.student_code, s.cohort, s.created_at, COUNT(a.event_id)
 		FROM students s LEFT JOIN attendance a ON a.student_id = s.id
 		GROUP BY s.id ORDER BY s.name COLLATE NOCASE`)
 	if err != nil {
@@ -319,11 +340,13 @@ func (s *Store) ListStudents() ([]Student, error) {
 	defer rows.Close()
 	var out []Student
 	for rows.Next() {
-		var st Student
-		if err := rows.Scan(&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt, &st.BadgeCount); err != nil {
+		var n int
+		st, err := scanStudent(rows, &n)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, st)
+		st.BadgeCount = n
+		out = append(out, *st)
 	}
 	return out, rows.Err()
 }
@@ -335,30 +358,55 @@ func (s *Store) DeleteStudent(id int64) error {
 
 // ---- events ----
 
-func (s *Store) CreateEvent(name, date string, svg []byte) (*Event, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
+// EventInput is what an admin enters for a new event.
+type EventInput struct {
+	Name      string
+	Date      string // YYYY-MM-DD
+	Tagline   string
+	Venue     string
+	Organiser string
+	Stamp     string // built-in stamp design key, or "" to use the uploaded SVG
+}
+
+// CreateEvent stores an event. It needs a built-in stamp design, an uploaded
+// SVG badge, or both (the stamp design wins on the passport).
+func (s *Store) CreateEvent(in EventInput, svg []byte) (*Event, error) {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
 		return nil, errors.New("event name is required")
 	}
-	if _, err := time.Parse("2006-01-02", date); err != nil {
+	if _, err := time.Parse("2006-01-02", in.Date); err != nil {
 		return nil, errors.New("event date must be YYYY-MM-DD")
 	}
-	res, err := s.db.Exec(`INSERT INTO events(name, event_date, badge_svg) VALUES(?, ?, ?)`, name, date, svg)
+	if in.Stamp == "" && len(svg) == 0 {
+		return nil, errors.New("choose a stamp design or upload an SVG badge")
+	}
+	if svg == nil {
+		svg = []byte{}
+	}
+	res, err := s.db.Exec(`INSERT INTO events(name, event_date, tagline, venue, organiser, stamp, badge_svg) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		in.Name, in.Date, strings.TrimSpace(in.Tagline), strings.TrimSpace(in.Venue), strings.TrimSpace(in.Organiser), in.Stamp, svg)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	return &Event{ID: id, Name: name, EventDate: date, CreatedAt: time.Now()}, nil
+	return s.EventByID(id)
 }
 
-func (s *Store) EventByID(id int64) (*Event, error) {
+const eventCols = `e.id, e.name, e.event_date, e.tagline, e.venue, e.organiser, e.stamp, length(e.badge_svg) > 0, e.created_at`
+
+func scanEvent(row rowScanner, extra ...any) (*Event, error) {
 	var e Event
-	err := s.db.QueryRow(`SELECT id, name, event_date, created_at FROM events WHERE id = ?`, id).
-		Scan(&e.ID, &e.Name, &e.EventDate, &e.CreatedAt)
+	dest := append([]any{&e.ID, &e.Name, &e.EventDate, &e.Tagline, &e.Venue, &e.Organiser, &e.Stamp, &e.HasBadge, &e.CreatedAt}, extra...)
+	err := row.Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return &e, err
+}
+
+func (s *Store) EventByID(id int64) (*Event, error) {
+	return scanEvent(s.db.QueryRow(`SELECT `+eventCols+` FROM events e WHERE e.id = ?`, id))
 }
 
 func (s *Store) BadgeSVG(eventID int64) ([]byte, error) {
@@ -372,7 +420,7 @@ func (s *Store) BadgeSVG(eventID int64) ([]byte, error) {
 
 func (s *Store) ListEvents() ([]Event, error) {
 	rows, err := s.db.Query(`
-		SELECT e.id, e.name, e.event_date, e.created_at, COUNT(a.student_id)
+		SELECT ` + eventCols + `, COUNT(a.student_id)
 		FROM events e LEFT JOIN attendance a ON a.event_id = e.id
 		GROUP BY e.id ORDER BY e.event_date DESC, e.id DESC`)
 	if err != nil {
@@ -381,11 +429,13 @@ func (s *Store) ListEvents() ([]Event, error) {
 	defer rows.Close()
 	var out []Event
 	for rows.Next() {
-		var e Event
-		if err := rows.Scan(&e.ID, &e.Name, &e.EventDate, &e.CreatedAt, &e.AttendeeCount); err != nil {
+		var n int
+		e, err := scanEvent(rows, &n)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, e)
+		e.AttendeeCount = n
+		out = append(out, *e)
 	}
 	return out, rows.Err()
 }
@@ -408,10 +458,10 @@ func (s *Store) Award(studentID, eventID int64) (bool, error) {
 	return n == 1, nil
 }
 
-// Stamps returns the student's badges in the order they were earned.
+// Stamps returns the student's stamps in the order they were earned.
 func (s *Store) Stamps(studentID int64) ([]Stamp, error) {
 	rows, err := s.db.Query(`
-		SELECT e.id, e.name, e.event_date, a.scanned_at
+		SELECT `+eventCols+`, a.scanned_at
 		FROM attendance a JOIN events e ON e.id = a.event_id
 		WHERE a.student_id = ?
 		ORDER BY a.scanned_at, e.id`, studentID)
@@ -421,11 +471,12 @@ func (s *Store) Stamps(studentID int64) ([]Stamp, error) {
 	defer rows.Close()
 	var out []Stamp
 	for rows.Next() {
-		var st Stamp
-		if err := rows.Scan(&st.EventID, &st.EventName, &st.EventDate, &st.ScannedAt); err != nil {
+		var at time.Time
+		e, err := scanEvent(rows, &at)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, st)
+		out = append(out, Stamp{Event: *e, ScannedAt: at})
 	}
 	return out, rows.Err()
 }

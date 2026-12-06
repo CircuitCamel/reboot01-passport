@@ -265,6 +265,8 @@ textarea { resize: vertical; }
 .grid-form { display: grid; gap: 12px; align-content: start; margin-bottom: 16px; }
 @media (min-width: 720px) {
   .panel > .grid-form { grid-template-columns: 2fr 1fr 2fr auto; align-items: end; }
+  .panel > .grid-form.event-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .event-form .btn { justify-self: start; }
 }
 .two-col { display: grid; gap: 24px; }
 @media (min-width: 720px) { .two-col { grid-template-columns: 1fr 1fr; } }

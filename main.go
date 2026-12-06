@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,6 +74,27 @@ func loadConfig() (Config, error) {
 	return c, nil
 }
 
+// staticVersion hashes every embedded static file.
+func staticVersion() (string, error) {
+	h := sha256.New()
+	err := fs.WalkDir(assets, "static", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := assets.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		h.Write([]byte(path))
+		h.Write(b)
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:12], err
+}
+
+// asset returns a static file URL tagged with the current asset version.
+func (a *App) asset(path string) string { return path + "?v=" + a.assetVersion }
+
 func enabledWord(on bool) string {
 	if on {
 		return "enabled"
@@ -94,6 +117,10 @@ type App struct {
 	apple      *appleSigner  // nil when Apple Wallet is not configured
 	google     *googleSigner // nil when Google Wallet is not configured
 	pages      map[string]*template.Template
+	stamps     *template.Template // built-in stamp designs
+	// assetVersion is a hash of the embedded static files, added to CSS/JS
+	// URLs so browsers fetch new copies after an update.
+	assetVersion string
 }
 
 func NewApp(cfg Config, store *Store) (*App, error) {
@@ -113,6 +140,9 @@ func NewApp(cfg Config, store *Store) (*App, error) {
 	if a.google, err = loadGoogleSigner(cfg); err != nil {
 		return nil, err
 	}
+	if a.assetVersion, err = staticVersion(); err != nil {
+		return nil, err
+	}
 	if err := a.loadTemplates(); err != nil {
 		return nil, err
 	}
@@ -127,6 +157,23 @@ var templateFuncs = template.FuncMap{
 }
 
 func (a *App) loadTemplates() error {
+	// Stamp designs: one component file each in templates/stamps/.
+	stamps, err := template.New("stamps").ParseFS(assets, "templates/stamps/*.html")
+	if err != nil {
+		return fmt.Errorf("stamp templates: %w", err)
+	}
+	a.stamps = stamps
+	for _, d := range stampDesigns {
+		if stamps.Lookup("stamp/"+d.Key) == nil || stamps.Lookup("stamp-icon/"+d.Key) == nil {
+			return fmt.Errorf("stamp design %q has no templates/stamps/%s.html", d.Key, d.Key)
+		}
+	}
+
+	funcs := template.FuncMap{"stamp": a.renderStamp, "stampIcon": a.renderStampIcon, "asset": a.asset}
+	for k, v := range templateFuncs {
+		funcs[k] = v
+	}
+
 	a.pages = map[string]*template.Template{}
 	files, err := fs.Glob(assets, "templates/*.html")
 	if err != nil {
@@ -137,7 +184,8 @@ func (a *App) loadTemplates() error {
 		if name == "base" {
 			continue
 		}
-		t, err := template.New(name).Funcs(templateFuncs).ParseFS(assets, "templates/base.html", f)
+		// Every page can use the passport page components.
+		t, err := template.New(name).Funcs(funcs).ParseFS(assets, "templates/base.html", f, "templates/passport/*.html")
 		if err != nil {
 			return fmt.Errorf("template %s: %w", name, err)
 		}
@@ -179,7 +227,12 @@ func (a *App) Routes() http.Handler {
 	static, _ := fs.Sub(assets, "static")
 	fileServer := http.StripPrefix("/static/", http.FileServerFS(static))
 	mux.HandleFunc("GET /static/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=300")
+		if r.URL.Query().Get("v") == a.assetVersion {
+			// Versioned URL from {{asset}}: the content can't change under it.
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+		}
 		fileServer.ServeHTTP(w, r)
 	})
 

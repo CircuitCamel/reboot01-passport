@@ -154,12 +154,13 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("unknown token scan = %+v", r)
 	}
 
-	// Signed in as Ada, /jawaz shows ID page + badge page + blank page.
+	// Signed in as Ada, /jawaz shows cover, inside cover + ID page, and a
+	// spread with her Hackathon stamp (p. 02) and an empty page (p. 03).
 	r := httptest.NewRequest("GET", "/jawaz", nil)
 	r.AddCookie(e.studentCookie(t, &ada))
 	rr = e.do(r, "")
 	html := rr.Body.String()
-	if rr.Code != 200 || !strings.Contains(html, "Page 2 of 3") || !strings.Contains(html, "Hackathon") || !strings.Contains(html, "— 03 —") {
+	if rr.Code != 200 || !strings.Contains(html, "Pages 2–3") || !strings.Contains(html, "Hackathon") || !strings.Contains(html, "Space for your next stamp") || !strings.Contains(html, "Lovelace") {
 		t.Fatalf("passport page: %d\n%s", rr.Code, html)
 	}
 	if strings.Contains(html, ada.Token) {
@@ -186,7 +187,7 @@ func TestFullFlow(t *testing.T) {
 	}
 
 	// Static assets are embedded.
-	for _, p := range []string{"/static/book.js", "/static/book.css", "/static/theme.js", "/static/fonts/ibm-plex-sans-latin-300-normal.woff2", "/static/scan.js", "/static/vendor/jsQR.js", "/static/fonts/VT323-Regular.ttf"} {
+	for _, p := range []string{"/static/passport.js", "/static/passport.css", "/static/brand/reboot01-logo.webp", "/static/fonts/space-grotesk-latin-700-normal.woff2", "/static/theme.js", "/static/fonts/ibm-plex-sans-latin-300-normal.woff2", "/static/scan.js", "/static/vendor/jsQR.js", "/static/fonts/VT323-Regular.ttf"} {
 		if rr := e.do(httptest.NewRequest("GET", p, nil), ""); rr.Code != 200 {
 			t.Errorf("%s: %d", p, rr.Code)
 		}
@@ -252,10 +253,10 @@ func TestPassportAccessControl(t *testing.T) {
 	redirectsHome("expired", get("/jawaz", expired))
 
 	// Each student sees only their own passport.
-	if body := get("/jawaz", good).Body.String(); !strings.Contains(body, "Ada Lovelace") || strings.Contains(body, "Alan Turing") {
+	if body := get("/jawaz", good).Body.String(); !strings.Contains(body, "Lovelace") || strings.Contains(body, "Turing") {
 		t.Error("ada's session didn't show exactly ada's passport")
 	}
-	if body := get("/jawaz", e.studentCookie(t, alan)).Body.String(); !strings.Contains(body, "Alan Turing") || strings.Contains(body, "Ada Lovelace") {
+	if body := get("/jawaz", e.studentCookie(t, alan)).Body.String(); !strings.Contains(body, "Turing") || strings.Contains(body, "Lovelace") {
 		t.Error("alan's session didn't show exactly alan's passport")
 	}
 

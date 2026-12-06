@@ -36,6 +36,7 @@ func (a *App) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"Events":   events,
 		"Students": students,
 		"Msg":      r.URL.Query().Get("msg"),
+		"Designs":  stampDesigns,
 		"BaseURL":  a.cfg.BaseURL,
 	})
 }
@@ -44,6 +45,9 @@ func (a *App) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleCreateStudent(w http.ResponseWriter, r *http.Request) {
 	st, err := a.store.CreateStudent(r.FormValue("name"), r.FormValue("student_code"))
+	if err == nil && strings.TrimSpace(r.FormValue("cohort")) != "" {
+		err = a.store.SetStudentCohort(st.ID, r.FormValue("cohort"))
+	}
 	switch {
 	case errors.Is(err, ErrDuplicate):
 		flash(w, r, "A student with that student ID already exists.")
@@ -87,7 +91,10 @@ func (a *App) importStudentsCSV(rd io.Reader) (ImportResult, error) {
 			res.Invalid++
 			continue
 		}
-		_, err = a.store.CreateStudent(strings.TrimPrefix(rec[0], "\uFEFF"), rec[1])
+		st, err := a.store.CreateStudent(strings.TrimPrefix(rec[0], "\uFEFF"), rec[1])
+		if err == nil && len(rec) > 2 && strings.TrimSpace(rec[2]) != "" {
+			err = a.store.SetStudentCohort(st.ID, rec[2])
+		}
 		switch {
 		case errors.Is(err, ErrDuplicate):
 			res.Duplicates++
@@ -187,22 +194,38 @@ func (a *App) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		flash(w, r, "Upload too large or invalid (badge must be under 1 MB).")
 		return
 	}
-	f, _, err := r.FormFile("badge")
-	if err != nil {
-		flash(w, r, "Choose an SVG badge file.")
+	in := EventInput{
+		Name:      r.FormValue("name"),
+		Date:      r.FormValue("date"),
+		Tagline:   r.FormValue("tagline"),
+		Venue:     r.FormValue("venue"),
+		Organiser: r.FormValue("organiser"),
+		Stamp:     r.FormValue("stamp"),
+	}
+	if in.Stamp != "" {
+		if _, ok := stampDesign(in.Stamp); !ok {
+			flash(w, r, "Unknown stamp design.")
+			return
+		}
+	}
+	// The SVG upload is optional when a built-in stamp design is chosen.
+	var svg []byte
+	if f, _, err := r.FormFile("badge"); err == nil {
+		defer f.Close()
+		svg, err = io.ReadAll(io.LimitReader(f, maxSVGBytes+1))
+		if err != nil {
+			flash(w, r, "Could not read badge file.")
+			return
+		}
+		if err := ValidateSVG(svg); err != nil {
+			flash(w, r, "Badge rejected: "+err.Error())
+			return
+		}
+	} else if in.Stamp == "" {
+		flash(w, r, "Choose a stamp design or upload an SVG badge.")
 		return
 	}
-	defer f.Close()
-	svg, err := io.ReadAll(io.LimitReader(f, maxSVGBytes+1))
-	if err != nil {
-		flash(w, r, "Could not read badge file.")
-		return
-	}
-	if err := ValidateSVG(svg); err != nil {
-		flash(w, r, "Badge rejected: "+err.Error())
-		return
-	}
-	ev, err := a.store.CreateEvent(r.FormValue("name"), r.FormValue("date"), svg)
+	ev, err := a.store.CreateEvent(in, svg)
 	if err != nil {
 		flash(w, r, "Could not create event: "+err.Error())
 		return

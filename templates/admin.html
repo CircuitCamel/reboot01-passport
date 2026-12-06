@@ -14,10 +14,19 @@
 
   <section class="panel">
     <h2>Events</h2>
-    <form method="post" action="/admin/events" enctype="multipart/form-data" class="grid-form">
-      <label>Event name <input name="name" required maxlength="80"></label>
+    <form method="post" action="/admin/events" enctype="multipart/form-data" class="grid-form event-form">
+      <label>Event name <input name="name" required maxlength="80" placeholder="Hackathon 2026"></label>
       <label>Date <input type="date" name="date" required></label>
-      <label>Badge (SVG, max 1 MB) <input type="file" name="badge" accept=".svg,image/svg+xml" required></label>
+      <label>Stamp design
+        <select name="stamp">
+          {{range .Designs}}<option value="{{.Key}}">{{.Name}}</option>{{end}}
+          <option value="">Uploaded SVG (below)</option>
+        </select>
+      </label>
+      <label>Tagline <input name="tagline" maxlength="80" placeholder="Shown under the event name"></label>
+      <label>Venue <input name="venue" maxlength="80" placeholder="Reboot01 campus"></label>
+      <label>Verified by <input name="organiser" maxlength="80" placeholder="Student Council"></label>
+      <label>Own badge (SVG, optional with a stamp design) <input type="file" name="badge" accept=".svg,image/svg+xml"></label>
       <button class="btn">Create event</button>
     </form>
     {{if .Events}}
@@ -48,11 +57,12 @@
         <h3>Add one</h3>
         <label>Full name <input name="name" required maxlength="100"></label>
         <label>reboot01 username <input name="student_code" required maxlength="50"></label>
+        <label>Cohort (optional) <input name="cohort" maxlength="50"></label>
         <button class="btn">Add student</button>
       </form>
       <form method="post" action="/admin/students/import" enctype="multipart/form-data" class="grid-form">
         <h3>Import CSV</h3>
-        <p class="muted">Columns: <code>name,student_code</code> (header row optional). <code>student_code</code> is the reboot01 username, so the student is linked when they sign in. Existing ones are skipped.</p>
+        <p class="muted">Columns: <code>name,student_code,cohort</code> (cohort and header row optional). <code>student_code</code> is the reboot01 username, so the student is linked when they sign in. Existing ones are skipped.</p>
         <label>CSV file <input type="file" name="csv" accept=".csv,text/csv"></label>
         <label>…or paste <textarea name="csv_text" rows="3" placeholder="Ada Lovelace,S001"></textarea></label>
         <button class="btn">Import</button>
@@ -80,5 +90,5 @@
     {{end}}
   </section>
 </main>
-<script src="/static/admin.js"></script>
+<script src="{{asset "/static/admin.js"}}"></script>
 {{end}}
