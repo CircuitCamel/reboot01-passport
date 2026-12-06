@@ -23,7 +23,7 @@ fmt:
 
 # Pull the latest code (rebasing any local commits), rebuild, and run.
 # Stops before building if the pull fails (e.g. uncommitted changes or a conflict).
-update:
+full:
 	git pull --rebase
 	$(MAKE) build
 	exec ./passport
