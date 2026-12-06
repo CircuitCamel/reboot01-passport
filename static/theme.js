@@ -1,10 +1,10 @@
 // Theme switcher. Loaded in <head> so the theme is set before the page paints.
-// Themes: intra-dark, intra-light (from the reboot01 intra) and pixel.
+// Themes: intra-dark and intra-light (from the reboot01 intra).
 // Until someone picks one, the intra theme follows the device's dark-mode setting.
 (function () {
   var KEY = 'jawaz-theme';
-  var THEMES = ['intra-dark', 'intra-light', 'pixel'];
-  var LABELS = { 'intra-dark': 'Dark', 'intra-light': 'Light', 'pixel': 'Pixel' };
+  var THEMES = ['intra-dark', 'intra-light'];
+  var LABELS = { 'intra-dark': 'Dark', 'intra-light': 'Light' };
   var root = document.documentElement;
   root.classList.add('js'); // lets CSS hide things that only work with JavaScript
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
@@ -25,7 +25,7 @@
   function apply(t) {
     root.setAttribute('data-theme', t);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', t === 'intra-light' ? '#F7F7F7' : t === 'pixel' ? '#2B2620' : '#1A191C');
+    if (meta) meta.setAttribute('content', t === 'intra-light' ? '#F7F7F7' : '#1A191C');
     var btn = document.getElementById('theme-toggle');
     if (btn) {
       var label = 'Theme: ' + LABELS[t] + ' (switch to ' + LABELS[next(t)] + ')';

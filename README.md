@@ -167,10 +167,8 @@ contents (name, username, passport number, QR code) to Google.
 
 ## Themes
 
-A button at the top right of every page switches between three themes:
-
-- **Dark** and **Light** — the reboot01 intra look (IBM Plex fonts, intra color palette).
-- **Pixel** — the blocky written-book look.
+A button at the top right of every page switches between **Dark** and **Light**,
+the reboot01 intra look (IBM Plex fonts, intra color palette).
 
 New visitors get Dark or Light to match their device setting; once someone presses
 the button, their choice is remembered in that browser. All colors are CSS variables
@@ -255,7 +253,6 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 
 ## Third-party assets
 
-- [VT323](https://fonts.google.com/specimen/VT323) font — SIL Open Font License (`static/fonts/OFL.txt`)
 - [smallstep/pkcs7](https://github.com/smallstep/pkcs7) — MIT, signs Apple Wallet passes
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), [Noto Kufi Arabic](https://fonts.google.com/noto/specimen/Noto+Kufi+Arabic) — SIL Open Font License (`static/fonts/*-LICENSE.txt`), used by the passport page
 - Reboot01 logo and favicon (`static/brand/`) — Reboot01's own marks
