@@ -4,7 +4,7 @@ export GOMODCACHE := $(CURDIR)/.cache/go/mod
 export GOCACHE    := $(CURDIR)/.cache/go-build
 export GOTOOLCHAIN := local
 
-.PHONY: run build test tidy fmt
+.PHONY: run build test tidy fmt update
 
 run:
 	go run .
@@ -19,4 +19,11 @@ tidy:
 	go mod tidy
 
 fmt:
-	gofmt -w .
+	gofmt -w *.go
+
+# Pull the latest code (rebasing any local commits), rebuild, and run.
+# Stops before building if the pull fails (e.g. uncommitted changes or a conflict).
+update:
+	git pull --rebase
+	$(MAKE) build
+	exec ./passport

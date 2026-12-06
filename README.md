@@ -129,6 +129,7 @@ Rows whose `student_code` already exists are skipped.
 ```sh
 make test    # go test
 make build   # ./passport binary
+make update  # git pull --rebase, rebuild, then run (stops if the pull fails)
 ```
 
 The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
