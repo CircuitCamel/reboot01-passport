@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func flash(w http.ResponseWriter, r *http.Request, msg string) {
@@ -37,6 +39,7 @@ func (a *App) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"Students": students,
 		"Msg":      r.URL.Query().Get("msg"),
 		"Designs":  stampDesigns,
+		"Reboot":   a.reboot != nil,
 		"BaseURL":  a.cfg.BaseURL,
 	})
 }
@@ -54,6 +57,7 @@ func (a *App) handleCreateStudent(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		flash(w, r, "Could not add student: "+err.Error())
 	default:
+		a.syncRebootProfile(st)
 		flash(w, r, "Added "+st.Name+".")
 	}
 }
@@ -61,6 +65,7 @@ func (a *App) handleCreateStudent(w http.ResponseWriter, r *http.Request) {
 // ImportResult summarises a CSV import.
 type ImportResult struct {
 	Added, Duplicates, Invalid int
+	Created                    []Student
 }
 
 // importStudentsCSV reads "name,student_code" rows. A header row is skipped.
@@ -102,6 +107,7 @@ func (a *App) importStudentsCSV(rd io.Reader) (ImportResult, error) {
 			return res, err
 		default:
 			res.Added++
+			res.Created = append(res.Created, *st)
 		}
 	}
 	return res, nil
@@ -127,7 +133,38 @@ func (a *App) handleImportStudents(w http.ResponseWriter, r *http.Request) {
 		flash(w, r, fmt.Sprintf("Import stopped after %d added: %v", res.Added, err))
 		return
 	}
-	flash(w, r, fmt.Sprintf("Import done: %d added, %d already existed, %d invalid rows.", res.Added, res.Duplicates, res.Invalid))
+	msg := fmt.Sprintf("Import done: %d added, %d already existed, %d invalid rows.", res.Added, res.Duplicates, res.Invalid)
+	if a.reboot != nil && len(res.Created) > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		sync, err := a.syncRebootProfiles(ctx, res.Created)
+		msg += " " + syncMessage(sync, err)
+	}
+	flash(w, r, msg)
+}
+
+// handleSyncReboot refreshes every student's name, Reboot id and cohort.
+func (a *App) handleSyncReboot(w http.ResponseWriter, r *http.Request) {
+	if a.reboot == nil {
+		flash(w, r, "Reboot ID lookups aren't configured (set REBOOT_ID_API_KEY).")
+		return
+	}
+	students, err := a.store.ListStudents()
+	if err != nil {
+		a.serverError(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	res, err := a.syncRebootProfiles(ctx, students)
+	flash(w, r, syncMessage(res, err))
+}
+
+func syncMessage(res SyncResult, err error) string {
+	if err != nil {
+		return fmt.Sprintf("Reboot ID sync stopped after %d updated: %v", res.Updated, err)
+	}
+	return fmt.Sprintf("Reboot ID sync: %d updated, %d not found.", res.Updated, res.NotFound)
 }
 
 func (a *App) handleDeleteStudent(w http.ResponseWriter, r *http.Request) {
@@ -152,9 +189,13 @@ func (a *App) handleExportStudents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="passports.csv"`)
 	cw := csv.NewWriter(w)
-	cw.Write([]string{"passport_no", "name", "student_code", "badges"})
+	cw.Write([]string{"passport_no", "name", "student_code", "first_name", "last_name", "reboot_id", "cohort", "badges"})
 	for _, s := range students {
-		cw.Write([]string{fmt.Sprintf("%05d", s.PassportNo), s.Name, s.StudentCode, strconv.Itoa(s.BadgeCount)})
+		rid := ""
+		if s.RebootID > 0 {
+			rid = strconv.FormatInt(s.RebootID, 10)
+		}
+		cw.Write([]string{fmt.Sprintf("%05d", s.PassportNo), s.Name, s.StudentCode, s.FirstName, s.LastName, rid, s.Cohort, strconv.Itoa(s.BadgeCount)})
 	}
 	cw.Flush()
 }

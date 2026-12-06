@@ -327,7 +327,7 @@ html:not(.js) .pp-nav { display: none; }
 }
 .pp-seal img { width: 7.6cqw; height: auto; display: block; }
 .pp-id-fields { display: flex; flex-direction: column; gap: 3cqw; min-width: 0; }
-.pp-id-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3cqw; }
+.pp-id-dates, .pp-id-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3cqw; }
 .pp-id-sign { margin-top: auto; display: flex; align-items: flex-end; gap: 6cqw; }
 .pp-sign { flex: 1; display: flex; flex-direction: column; gap: 1.2cqw; }
 .pp-sign-line { height: 8cqw; border-bottom: .3cqw solid var(--pp-paper-ink); }

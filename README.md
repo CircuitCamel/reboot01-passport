@@ -110,6 +110,24 @@ A ready config for `jawaz.circuitcamel.com` is in
 Changing `BASE_URL` changes the URL inside QR codes, so reprint any QR cards printed
 for a different address.
 
+## Reboot ID API (names, Reboot ID, cohort)
+
+With `REBOOT_ID_API_KEY` set, the app looks students up by login in the Reboot ID API
+(`reboot-id-api.md`) and stores their **first name, last name, Reboot ID and cohort**.
+The ID page then shows those instead of guessing surname/given names from the full
+name, with the Reboot ID next to the login. The passport number is unchanged.
+
+Lookups happen when a student signs in, when an admin adds or imports students, and
+for everyone with **Sync with Reboot ID** on the admin page (batches of 200; one retry
+after a rate limit). A failed lookup never blocks sign-in: the passport keeps the
+details it already has. Values the API leaves out never erase stored ones. The
+biometric-card id the API can return is not stored.
+
+| Variable | Default | |
+|---|---|---|
+| `REBOOT_ID_API_KEY` | — | Turns lookups on. |
+| `REBOOT_ID_API_URL` | `https://orbit.yhk.yt/api/ext/reboot-id` | |
+
 ## Wallet passes (Apple Wallet / Google Wallet)
 
 When configured, the passport shows **Add to Apple Wallet** and/or **Add to Google

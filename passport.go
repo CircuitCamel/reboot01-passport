@@ -62,6 +62,7 @@ func (a *App) renderStampTemplate(name, date string) (template.HTML, error) {
 // IDView is everything printed on the ID page.
 type IDView struct {
 	Surname, GivenNames, Login, Cohort string
+	RebootID                           string // internal Reboot id, "—" if unknown
 	Issued                             string // DD.MM.YYYY
 	PassportNo                         string // R01-000000
 	MRZ1, MRZ2                         string
@@ -150,8 +151,17 @@ func splitName(full string) (surname, given string) {
 func passportNumber(n int64) string { return fmt.Sprintf("R01-%06d", n) }
 
 func buildPassportView(st *Student, stamps []Stamp) PassportView {
+	// Names from the Reboot ID API when known, else guessed from the full name.
 	surname, given := splitName(st.Name)
+	if st.FirstName != "" || st.LastName != "" {
+		surname, given = st.LastName, st.FirstName
+	}
+	rebootID := notSet
+	if st.RebootID > 0 {
+		rebootID = fmt.Sprint(st.RebootID)
+	}
 	v := PassportView{ID: IDView{
+		RebootID:   rebootID,
 		Surname:    orDash(surname),
 		GivenNames: orDash(given),
 		Login:      st.StudentCode,

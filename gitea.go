@@ -110,6 +110,8 @@ func (a *App) handleGiteaCallback(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusConflict, "Could not open your passport: "+err.Error())
 		return
 	}
+	// Refresh name, Reboot id and cohort from the Reboot ID API (best effort).
+	a.syncRebootProfile(st)
 
 	a.setStudentSession(w, st)
 	http.Redirect(w, r, "/jawaz", http.StatusSeeOther)

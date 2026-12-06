@@ -43,6 +43,10 @@ type Config struct {
 	AppleWWDRCert        string
 	GoogleWalletIssuerID string
 	GoogleWalletKeyFile  string
+
+	// Reboot ID API (names, Reboot id, cohort). Off when the key is unset.
+	RebootIDURL string
+	RebootIDKey string
 }
 
 func (c Config) secureCookies() bool { return strings.HasPrefix(c.BaseURL, "https://") }
@@ -66,6 +70,9 @@ func loadConfig() (Config, error) {
 		AppleWWDRCert:        os.Getenv("APPLE_WWDR_CERT"),
 		GoogleWalletIssuerID: os.Getenv("GOOGLE_WALLET_ISSUER_ID"),
 		GoogleWalletKeyFile:  os.Getenv("GOOGLE_WALLET_KEY_FILE"),
+
+		RebootIDURL: getenv("REBOOT_ID_API_URL", rebootIDDefaultURL),
+		RebootIDKey: os.Getenv("REBOOT_ID_API_KEY"),
 	}
 	c.BaseURL = strings.TrimRight(getenv("BASE_URL", "http://localhost:"+c.Port), "/")
 	if len(c.AdminPassword) < 6 {
@@ -112,10 +119,11 @@ func getenv(k, def string) string {
 type App struct {
 	cfg        Config
 	store      *Store
-	sessionKey []byte        // signs admin sessions
-	studentKey []byte        // signs student sessions
-	apple      *appleSigner  // nil when Apple Wallet is not configured
-	google     *googleSigner // nil when Google Wallet is not configured
+	sessionKey []byte          // signs admin sessions
+	studentKey []byte          // signs student sessions
+	apple      *appleSigner    // nil when Apple Wallet is not configured
+	google     *googleSigner   // nil when Google Wallet is not configured
+	reboot     *RebootIDClient // nil when the Reboot ID API is not configured
 	pages      map[string]*template.Template
 	stamps     *template.Template // built-in stamp designs
 	// assetVersion is a hash of the embedded static files, added to CSS/JS
@@ -137,6 +145,7 @@ func NewApp(cfg Config, store *Store) (*App, error) {
 	if a.apple, err = loadAppleSigner(cfg); err != nil {
 		return nil, err
 	}
+	a.reboot = newRebootIDClient(cfg)
 	if a.google, err = loadGoogleSigner(cfg); err != nil {
 		return nil, err
 	}
@@ -255,6 +264,7 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("GET /admin", a.requireAdmin(a.handleDashboard))
 	mux.HandleFunc("POST /admin/students", a.requireAdmin(a.handleCreateStudent))
 	mux.HandleFunc("POST /admin/students/import", a.requireAdmin(a.handleImportStudents))
+	mux.HandleFunc("POST /admin/students/sync", a.requireAdmin(a.handleSyncReboot))
 	mux.HandleFunc("POST /admin/students/{id}/delete", a.requireAdmin(a.handleDeleteStudent))
 	mux.HandleFunc("GET /admin/students/{id}/qr.png", a.requireAdmin(a.handleStudentQR))
 	mux.HandleFunc("GET /admin/students.csv", a.requireAdmin(a.handleExportStudents))
@@ -298,6 +308,7 @@ func main() {
 	}
 	log.Printf("Apple Wallet passes: %s", enabledWord(app.apple != nil))
 	log.Printf("Google Wallet passes: %s", enabledWord(app.google != nil))
+	log.Printf("Reboot ID lookups: %s", enabledWord(app.reboot != nil))
 
 	srv := &http.Server{
 		Addr:              cfg.Host + ":" + cfg.Port,

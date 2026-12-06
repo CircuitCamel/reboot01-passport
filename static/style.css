@@ -199,8 +199,9 @@ th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 500; font-family: var(--font-mono); font-size: .75rem; text-transform: uppercase; letter-spacing: .03em; }
 td) { padding: 4px 8px; border-bottom: 2px dashed var(--line); }
 @media (max-width: 600px) {
-  th:nth-child(3), td:nth-child(3) { display: none; }
+  th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4), th:nth-child(5), td:nth-child(5) { display: none; }
 }
+.sync-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: -4px 0 16px; }
 
 /* ---- scanner ---- */
 .scan-wrap { max-width: 560px; color: var(--on-bg); }

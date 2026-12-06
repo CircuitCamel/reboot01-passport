@@ -26,6 +26,9 @@ type Student struct {
 	Name        string
 	StudentCode string
 	Cohort      string
+	FirstName   string // from the Reboot ID API ("" until looked up)
+	LastName    string
+	RebootID    int64 // internal Reboot id (0 = unknown)
 	CreatedAt   time.Time
 	BadgeCount  int
 }
@@ -158,6 +161,8 @@ func (s *Store) migrate() error {
 	// Passport page details (all optional text).
 	for _, c := range []struct{ table, col string }{
 		{"students", "cohort"},
+		{"students", "first_name"},
+		{"students", "last_name"},
 		{"events", "tagline"},
 		{"events", "venue"},
 		{"events", "stamp"},
@@ -171,6 +176,14 @@ func (s *Store) migrate() error {
 			if _, err := s.db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
 				return err
 			}
+		}
+	}
+	// Internal Reboot id from the Reboot ID API (0 until looked up).
+	if has, err := s.hasColumn("students", "reboot_id"); err != nil {
+		return err
+	} else if !has {
+		if _, err := s.db.Exec(`ALTER TABLE students ADD COLUMN reboot_id INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
 		}
 	}
 	// Stamps from before verifiers were recorded were all given by the
@@ -270,13 +283,13 @@ func (s *Store) CreateStudent(name, code string) (*Student, error) {
 	return &Student{ID: id, PassportNo: no, Token: tok, Name: name, StudentCode: code, CreatedAt: time.Now()}, nil
 }
 
-const studentCols = `id, passport_no, token, name, student_code, cohort, created_at`
+const studentCols = `id, passport_no, token, name, student_code, cohort, first_name, last_name, reboot_id, created_at`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanStudent(row rowScanner, extra ...any) (*Student, error) {
 	var st Student
-	dest := append([]any{&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.Cohort, &st.CreatedAt}, extra...)
+	dest := append([]any{&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.Cohort, &st.FirstName, &st.LastName, &st.RebootID, &st.CreatedAt}, extra...)
 	err := row.Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -290,6 +303,23 @@ func (s *Store) StudentByID(id int64) (*Student, error) {
 
 func (s *Store) StudentByToken(tok string) (*Student, error) {
 	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students WHERE token = ?`, tok))
+}
+
+// ApplyRebootProfile stores what the Reboot ID API knows about a student.
+// Empty values never overwrite what is already stored.
+func (s *Store) ApplyRebootProfile(id, rebootID int64, firstName, lastName, cohort string) error {
+	_, err := s.db.Exec(`UPDATE students SET
+		reboot_id  = CASE WHEN ? > 0 THEN ? ELSE reboot_id END,
+		first_name = CASE WHEN ? <> '' THEN ? ELSE first_name END,
+		last_name  = CASE WHEN ? <> '' THEN ? ELSE last_name END,
+		cohort     = CASE WHEN ? <> '' THEN ? ELSE cohort END
+		WHERE id = ?`,
+		rebootID, rebootID,
+		strings.TrimSpace(firstName), strings.TrimSpace(firstName),
+		strings.TrimSpace(lastName), strings.TrimSpace(lastName),
+		strings.TrimSpace(cohort), strings.TrimSpace(cohort),
+		id)
+	return err
 }
 
 // SetStudentCohort records which cohort a student belongs to (shown on the ID page).
@@ -334,7 +364,7 @@ func (s *Store) StudentForGitea(sub, username, name string) (*Student, error) {
 
 func (s *Store) ListStudents() ([]Student, error) {
 	rows, err := s.db.Query(`
-		SELECT s.id, s.passport_no, s.token, s.name, s.student_code, s.cohort, s.created_at, COUNT(a.event_id)
+		SELECT s.id, s.passport_no, s.token, s.name, s.student_code, s.cohort, s.first_name, s.last_name, s.reboot_id, s.created_at, COUNT(a.event_id)
 		FROM students s LEFT JOIN attendance a ON a.student_id = s.id
 		GROUP BY s.id ORDER BY s.name COLLATE NOCASE`)
 	if err != nil {

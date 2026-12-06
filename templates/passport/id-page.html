@@ -37,7 +37,10 @@
         <dl class="pp-id-fields">
           <div class="pp-field"><dt class="pp-label">Surname</dt><dd class="pp-val pp-upper">{{.Surname}}</dd></div>
           <div class="pp-field"><dt class="pp-label">Given names</dt><dd class="pp-val pp-upper">{{.GivenNames}}</dd></div>
-          <div class="pp-field"><dt class="pp-label">Login</dt><dd class="pp-val-login">{{.Login}}</dd></div>
+          <div class="pp-id-pair">
+            <div class="pp-field"><dt class="pp-label">Login</dt><dd class="pp-val-login">{{.Login}}</dd></div>
+            <div class="pp-field"><dt class="pp-label">Reboot ID</dt><dd class="pp-val-login">{{.RebootID}}</dd></div>
+          </div>
           <div class="pp-field"><dt class="pp-label">Cohort</dt><dd class="pp-val">{{.Cohort}}</dd></div>
           <div class="pp-id-dates">
             <div class="pp-field"><dt class="pp-label">Date of issue</dt><dd class="pp-val-date">{{.Issued}}</dd></div>
