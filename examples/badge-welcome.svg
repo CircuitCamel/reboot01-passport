@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
+  <!-- pixel-art shield badge -->
+  <path fill="#3c2c1c" d="M6 3h20v2h2v12h-1v4h-2v3h-2v2h-3v2h-2v2h-4v-2h-2v-2H9v-2H7v-3H5v-4H4V5h2z"/>
+  <path fill="#e8b53a" d="M7 5h18v1h1v11h-1v3h-1v2h-2v2h-2v2h-2v1h-2v-1h-2v-2h-2v-2H8v-2H7v-3H6V6h1z"/>
+  <path fill="#f6d77a" d="M8 6h7v2h-5v8H8z"/>
+  <path fill="#3f7f3a" d="M15 9h2v3h3v2h-3v6h-2v-6h-3v-2h3z"/>
+  <path fill="#c4902a" d="M22 8h2v9h-1v3h-1z"/>
+</svg>

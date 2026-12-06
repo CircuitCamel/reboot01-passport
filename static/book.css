@@ -80,7 +80,7 @@ body.book-bg {
 /* pixel arrows */
 .arrow {
   position: absolute; bottom: 14px;
-  width: 54px; height: 34px; padding: 6px;
+  width: 46px; height: 38px; padding: 4px;
   background: none; border: 0; cursor: pointer;
   color: #8a6b45;
 }
