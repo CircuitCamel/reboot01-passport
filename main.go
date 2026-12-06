@@ -21,6 +21,7 @@ import (
 var assets embed.FS
 
 type Config struct {
+	Host          string // interface to listen on; "127.0.0.1" behind a reverse proxy
 	Port          string
 	DBPath        string
 	AdminPassword string
@@ -36,6 +37,7 @@ func (c Config) secureCookies() bool { return strings.HasPrefix(c.BaseURL, "http
 
 func loadConfig() (Config, error) {
 	c := Config{
+		Host:          os.Getenv("HOST"),
 		Port:          getenv("PORT", "8080"),
 		DBPath:        getenv("DB_PATH", "data/passport.db"),
 		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
@@ -199,7 +201,7 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              cfg.Host + ":" + cfg.Port,
 		Handler:           app.Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -209,7 +211,7 @@ func main() {
 		log.Printf("reboot01 sign-in disabled: set GITEA_CLIENT_ID and GITEA_CLIENT_SECRET")
 	}
 	go func() {
-		log.Printf("passport listening on :%s (public URL %s)", cfg.Port, cfg.BaseURL)
+		log.Printf("passport listening on %s:%s (public URL %s)", cfg.Host, cfg.Port, cfg.BaseURL)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}

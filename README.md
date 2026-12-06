@@ -36,6 +36,7 @@ Use `ENV_FILE=path` to load a different file.
 | Variable         | Default                 | Notes |
 |------------------|-------------------------|-------|
 | `ADMIN_PASSWORD` | — (required, ≥ 6 chars) | Shared council password. Changing it logs everyone out. |
+| `HOST`           | all interfaces          | Set `127.0.0.1` behind a reverse proxy. |
 | `PORT`           | `8080`                  | |
 | `DB_PATH`        | `data/passport.db`      | SQLite file (created automatically). |
 | `BASE_URL`       | `http://localhost:PORT` | Public URL; it's encoded into every QR code, so set it before printing QRs. Use `https://…` in production (also makes cookies `Secure`). |
@@ -67,16 +68,40 @@ The flow is OAuth2 authorization code + PKCE; only the `openid profile` scopes a
 
 ## Phones & HTTPS
 
-Browsers only allow camera access on **HTTPS** (or `localhost`). For scanning
-on phones, run the app behind a TLS proxy, e.g. with [Caddy](https://caddyserver.com):
+Browsers only allow camera access on **HTTPS** (or `localhost`), so run the app
+behind a TLS reverse proxy for real events.
 
-```
-passport.example.org {
-    reverse_proxy localhost:8080
-}
-```
+## Deploying (nginx + Let's Encrypt)
 
-and start the app with `BASE_URL=https://passport.example.org`.
+A ready config for `jawaz.circuitcamel.com` is in
+[`deploy/nginx/jawaz.circuitcamel.com.conf`](deploy/nginx/jawaz.circuitcamel.com.conf)
+(HTTP→HTTPS redirect, TLS 1.2/1.3, HSTS, gzip, 5 MB uploads, login rate limit).
+
+1. Point the DNS `A`/`AAAA` record for `jawaz.circuitcamel.com` at the server.
+2. App `.env`:
+   ```
+   HOST=127.0.0.1
+   PORT=8080
+   BASE_URL=https://jawaz.circuitcamel.com
+   ```
+   `HOST=127.0.0.1` keeps port 8080 private so traffic can only arrive through nginx.
+3. Issue the certificate (nginx is briefly stopped so certbot can use port 80;
+   the hooks are saved, so automatic renewals do the same):
+   ```sh
+   sudo certbot certonly --standalone -d jawaz.circuitcamel.com \
+     --pre-hook "systemctl stop nginx" --post-hook "systemctl start nginx"
+   ```
+4. Enable the site:
+   ```sh
+   sudo cp deploy/nginx/jawaz.circuitcamel.com.conf /etc/nginx/sites-available/
+   sudo ln -s /etc/nginx/sites-available/jawaz.circuitcamel.com.conf /etc/nginx/sites-enabled/
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+5. In the Gitea OAuth2 app, set the redirect URI to
+   `https://jawaz.circuitcamel.com/auth/callback`.
+
+Changing `BASE_URL` changes the URL inside QR codes, so reprint any QR cards printed
+for a different address.
 
 ## Badges
 
