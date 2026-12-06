@@ -179,10 +179,14 @@ func TestEventsWithStampDesigns(t *testing.T) {
 		"Hopper", "Grace", "Cohort 7", fmt.Sprintf("R01-%06d", grace.PassportNo),
 		`aria-label="Hackathon stamp"`, "Winter Hackathon", "48 hours", "Reboot01 campus", "Student Council",
 		"R01-HK-0002", "p. 02 · 05.12.2026", `data-go="2"`,
+		`class="pp-id-qr"`, "CHECK-IN QR",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("passport page is missing %q", want)
 		}
+	}
+	if strings.Contains(html, ">PHOTO<") {
+		t.Error("ID page still shows the photo placeholder")
 	}
 	if strings.Contains(html, "[SURNAME]") || strings.Contains(html, "DD.MM.YYYY") || strings.Contains(html, "[VENUE]") {
 		t.Error("design placeholders leaked into the page")

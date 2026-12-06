@@ -305,12 +305,20 @@ html:not(.js) .pp-nav { display: none; }
 .pp-id-codes { display: flex; gap: 7cqw; flex-wrap: wrap; }
 .pp-id-grid { display: grid; grid-template-columns: 37cqw minmax(0, 1fr); gap: 5.5cqw; align-items: start; }
 .pp-photo-wrap { position: relative; }
-.pp-photo {
-  aspect-ratio: 3 / 4; border: .3cqw solid #7C8F97; background: #DCE4E1;
-  display: flex; align-items: flex-end; justify-content: center; overflow: hidden;
+/* Check-in QR in the photo spot: square code on white, label strip below
+   (the seal sits on the strip so it never covers the code). */
+.pp-qr-frame {
+  aspect-ratio: 3 / 4; border: .3cqw solid #7C8F97; background: #FFFFFF;
+  display: flex; flex-direction: column; overflow: hidden; text-decoration: none;
 }
-.pp-photo svg, .pp-ghost svg { width: 82%; height: auto; display: block; }
-.pp-photo-label { position: absolute; top: 2.2cqw; left: 2.6cqw; font: 400 max(9px, 2.2cqw) var(--pp-mono); letter-spacing: .14em; color: #4F5D69; }
+.pp-qr-frame:focus-visible { outline: 3px solid #0E7490; outline-offset: 2px; }
+.pp-id-qr { width: 100%; height: auto; aspect-ratio: 1; display: block; image-rendering: pixelated; }
+.pp-qr-label {
+  flex: 1; display: flex; align-items: center; padding: 0 2.6cqw;
+  background: #DCE4E1; border-top: .3cqw solid #7C8F97;
+  font: 500 max(9px, 2.2cqw) var(--pp-mono); letter-spacing: .14em; color: #4F5D69;
+}
+.pp-ghost svg { width: 82%; height: auto; display: block; }
 .pp-seal {
   position: absolute; right: -5.5cqw; bottom: -4.5cqw; width: 15cqw; aspect-ratio: 1;
   border-radius: 999px; border: .35cqw solid #A07C2E; background: rgba(214, 179, 106, .24);

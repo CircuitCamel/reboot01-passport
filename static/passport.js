@@ -64,9 +64,11 @@
 
   // Check-in QR in a dialog (the link still works without JavaScript).
   const dialog = document.getElementById('pp-qr-dialog');
-  const openQR = document.getElementById('pp-qr-open');
-  if (dialog && openQR && typeof dialog.showModal === 'function') {
-    openQR.addEventListener('click', (e) => { e.preventDefault(); dialog.showModal(); });
+  if (dialog && typeof dialog.showModal === 'function') {
+    document.querySelectorAll('#pp-qr-open, [data-qr-open]').forEach(a => a.addEventListener('click', (e) => {
+      e.preventDefault();
+      dialog.showModal();
+    }));
     dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
   }
 
