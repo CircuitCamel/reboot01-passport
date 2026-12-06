@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -239,4 +240,115 @@ func form(method, target string, v url.Values) *http.Request {
 	r := httptest.NewRequest(method, target, strings.NewReader(v.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return r
+}
+
+func TestNewAccountFetchesAndStoresRebootData(t *testing.T) {
+	// A brand-new student signs in with reboot01: the account is created, and
+	// first/last name, Reboot ID and cohort are fetched and stored before the
+	// student lands on their passport.
+	var calls atomic.Int32
+	api := fakeRebootID(t, map[string]RebootUser{
+		"hadwan": {ID: 1785, FirstName: "HUSSAIN", LastName: "ADWAN", Cohort: "4"},
+	}, &calls, false)
+	var seen url.Values
+	gitea := fakeGitea(t, GiteaUser{Sub: "77", PreferredUsername: "hadwan", Name: "hadwan"}, &seen)
+	s := testStore(t)
+	app, err := NewApp(Config{
+		AdminPassword: "secret123", BaseURL: "http://test",
+		GiteaURL: gitea.URL, GiteaClientID: "cid", GiteaClientSecret: "cs",
+		RebootIDURL: api.URL, RebootIDKey: "test-key",
+	}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := app.Routes()
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest("GET", "/login", nil))
+	loc, _ := url.Parse(rr.Header().Get("Location"))
+	cb := httptest.NewRequest("GET", "/auth/callback?code=good-code&state="+loc.Query().Get("state"), nil)
+	cb.AddCookie(rr.Result().Cookies()[0])
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, cb)
+	if rr.Header().Get("Location") != "/jawaz" {
+		t.Fatalf("sign-in: %d %s", rr.Code, rr.Header().Get("Location"))
+	}
+
+	// Stored in the database (names title-cased).
+	var first, last, cohort string
+	var rid int64
+	if err := s.db.QueryRow(`SELECT first_name, last_name, reboot_id, cohort FROM students WHERE student_code = 'hadwan'`).Scan(&first, &last, &rid, &cohort); err != nil {
+		t.Fatal(err)
+	}
+	if first != "Hussain" || last != "Adwan" || rid != 1785 || cohort != "4" {
+		t.Fatalf("stored: %q %q %d %q", first, last, rid, cohort)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected one lookup at account creation, got %d", calls.Load())
+	}
+}
+
+func TestAddStudentReportsLookupAndRetriesLater(t *testing.T) {
+	var calls atomic.Int32
+	var down atomic.Bool
+	dir := map[string]RebootUser{"yhk": {ID: 10346, FirstName: "Yousif", LastName: "Hamed", Cohort: "8"}}
+	inner := fakeRebootID(t, dir, &calls, false)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]string{"error": "Integration disabled"})
+			return
+		}
+		req, _ := http.NewRequest(r.Method, inner.URL, r.Body)
+		req.Header = r.Header
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		w.WriteHeader(resp.StatusCode)
+		io.Copy(w, resp.Body)
+	}))
+	t.Cleanup(api.Close)
+
+	s := testStore(t)
+	app, _ := NewApp(Config{AdminPassword: "secret123", BaseURL: "http://test", RebootIDURL: api.URL, RebootIDKey: "test-key"}, s)
+	h := app.Routes()
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, form("POST", "/admin/login", url.Values{"password": {"secret123"}}))
+	admin := rr.Result().Cookies()[0]
+	add := func(name, code string) string {
+		r := form("POST", "/admin/students", url.Values{"name": {name}, "student_code": {code}})
+		r.AddCookie(admin)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, r)
+		return flashMsg(rr)
+	}
+
+	if msg := add("y h", "yhk"); msg != "Added Yousif Hamed. Reboot ID 10346, cohort 8." {
+		t.Errorf("found: %q", msg)
+	}
+	if msg := add("Jamal Maki", "jmaki"); msg != "Added Jamal Maki. Not found in Reboot ID, so their name stays as entered." {
+		t.Errorf("not found: %q", msg)
+	}
+
+	// API down when the account is created: reported, then retried later.
+	down.Store(true)
+	dir["late"] = RebootUser{ID: 555, FirstName: "Late", LastName: "Comer", Cohort: "9"}
+	if msg := add("late comer", "late"); !strings.Contains(msg, "Reboot ID lookup failed") || !strings.Contains(msg, "retried automatically") {
+		t.Errorf("down: %q", msg)
+	}
+	down.Store(false)
+	app.syncMissingRebootProfiles()
+	st, _ := s.StudentByCode("late")
+	if st.RebootID != 555 || st.Cohort != "9" || st.DisplayName() != "Late Comer" {
+		t.Fatalf("after retry: %+v", st)
+	}
+}
+
+func TestDashboardWarnsWhenLookupsAreOff(t *testing.T) {
+	e := newEnv(t) // no REBOOT_ID_API_KEY
+	if body := e.admin(httptest.NewRequest("GET", "/admin", nil), "").Body.String(); !strings.Contains(body, "Reboot ID lookups are off") {
+		t.Error("no warning while lookups are disabled")
+	}
 }

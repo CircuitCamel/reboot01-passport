@@ -111,7 +111,7 @@ func (a *App) handleGiteaCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Refresh name, Reboot id and cohort from the Reboot ID API (best effort).
-	a.syncRebootProfile(st)
+	st, _, _ = a.syncRebootProfile(st)
 
 	a.setStudentSession(w, st)
 	http.Redirect(w, r, "/jawaz", http.StatusSeeOther)

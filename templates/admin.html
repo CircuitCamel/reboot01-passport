@@ -8,6 +8,7 @@
 <main class="main">
 
   {{with .Msg}}<div>{{template "app/banner" (dict "Tone" $.MsgTone "Msg" . "Dismiss" true)}}</div>{{end}}
+  {{if not .Reboot}}<div>{{template "app/banner" (dict "Tone" "warn" "Msg" "Reboot ID lookups are off, so names, Reboot IDs and cohorts aren't being fetched for new accounts. Add REBOOT_ID_API_KEY to .env and restart the app." "Dismiss" false)}}</div>{{end}}
 
   <div class="stack gap-8">
     <p class="eyebrow">Reboot01 · Event passport<span class="ar" lang="ar" dir="rtl">جواز الفعاليات</span></p>

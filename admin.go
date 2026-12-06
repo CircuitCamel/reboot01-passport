@@ -80,8 +80,23 @@ func (a *App) handleCreateStudent(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		flashErr(w, r, "Could not add student: "+err.Error())
 	default:
-		a.syncRebootProfile(st)
-		flash(w, r, "Added "+st.Name+".")
+		// Fetch first/last name, Reboot ID and cohort now and store them.
+		st, found, err := a.syncRebootProfile(st)
+		msg := "Added " + st.DisplayName() + "."
+		switch {
+		case a.reboot == nil:
+		case err != nil:
+			msg += " Reboot ID lookup failed (" + err.Error() + "); it will be retried automatically."
+		case !found:
+			msg += " Not found in Reboot ID, so their name stays as entered."
+		default:
+			msg += fmt.Sprintf(" Reboot ID %d", st.RebootID)
+			if st.Cohort != "" {
+				msg += ", cohort " + st.Cohort
+			}
+			msg += "."
+		}
+		flash(w, r, msg)
 	}
 }
 

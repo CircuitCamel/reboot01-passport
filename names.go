@@ -55,9 +55,31 @@ func (st Student) GivenName() string {
 	return titleName(st.Name)
 }
 
-// syncMissingRebootProfiles looks up, in the background, every student who has
-// no Reboot ID yet (run at startup so existing students are filled in without
-// pressing "Sync with Reboot ID").
+// rebootSyncEvery is how often students still missing Reboot ID data are
+// looked up again (for example after the API was down when they signed up).
+const rebootSyncEvery = 15 * time.Minute
+
+// keepRebootProfilesFilled runs syncMissingRebootProfiles at startup and then
+// every rebootSyncEvery, so every account ends up with its Reboot ID data
+// stored without anyone pressing "Sync with Reboot ID".
+func (a *App) keepRebootProfilesFilled(stop <-chan struct{}) {
+	if a.reboot == nil {
+		return
+	}
+	a.syncMissingRebootProfiles()
+	t := time.NewTicker(rebootSyncEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			a.syncMissingRebootProfiles()
+		case <-stop:
+			return
+		}
+	}
+}
+
+// syncMissingRebootProfiles looks up every student who has no Reboot ID yet.
 func (a *App) syncMissingRebootProfiles() {
 	if a.reboot == nil {
 		return

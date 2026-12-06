@@ -180,13 +180,21 @@ func (a *App) syncRebootProfiles(ctx context.Context, students []Student) (SyncR
 // syncRebootProfile refreshes one student in the background of a request
 // (sign-in, admin add). Failures are logged, never shown as errors: the
 // passport still works with the name it already has.
-func (a *App) syncRebootProfile(st *Student) {
+//
+// It returns the student as stored afterwards and whether the API knew them.
+// Students it couldn't fill in are retried by the background sync.
+func (a *App) syncRebootProfile(st *Student) (*Student, bool, error) {
 	if a.reboot == nil {
-		return
+		return st, false, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if _, err := a.syncRebootProfiles(ctx, []Student{*st}); err != nil {
+	res, err := a.syncRebootProfiles(ctx, []Student{*st})
+	if err != nil {
 		log.Printf("reboot id lookup for %q: %v", st.StudentCode, err)
 	}
+	if fresh, e := a.store.StudentByID(st.ID); e == nil {
+		st = fresh
+	}
+	return st, res.Updated > 0, err
 }

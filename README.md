@@ -117,9 +117,13 @@ With `REBOOT_ID_API_KEY` set, the app looks students up by login in the Reboot I
 The ID page then shows those instead of guessing surname/given names from the full
 name, with the Reboot ID next to the login. The passport number is unchanged.
 
-Lookups happen when a student signs in, when an admin adds or imports students, and
-for everyone with **Sync with Reboot ID** on the admin page (batches of 200; one retry
-after a rate limit). A failed lookup never blocks sign-in: the passport keeps the
+When an account is created (a student's first reboot01 sign-in, or an admin adding or
+importing students) the app fetches that student's data and stores it in the database
+right away; the "Added …" message says what was found. Students the API couldn't fill
+in (for example because it was down) are looked up again at startup and every 15
+minutes. Lookups also run on every sign-in and for everyone with **Sync with Reboot ID**
+on the admin page (batches of 200; one retry after a rate limit). The dashboard shows a
+warning while the key isn't set. A failed lookup never blocks sign-in: the passport keeps the
 details it already has. Values the API leaves out never erase stored ones. The
 biometric-card id the API can return is not stored.
 
