@@ -195,6 +195,13 @@ Templates: `templates/passport.html` (page), `templates/passport/` (cover, insid
 cover, ID page, stamp page, shared line art), `passport.go` (builds the page data),
 `static/passport.css` / `static/passport.js`.
 
+## Design
+
+The passport page was built from the "Reboot01 Event Passport" Claude Design canvas.
+[`docs/design-spec-login-admin.md`](docs/design-spec-login-admin.md) is the brief for
+designing the sign-in pages and council admin in the same style (paste it into Claude
+Design on that canvas).
+
 ## Stamp designs
 
 Each built-in stamp is its own component in `templates/stamps/<key>.html`: a full-size
