@@ -1,0 +1,11 @@
+# local Go caches (kept inside the repo on purpose)
+.cache/
+# runtime data
+data/
+*.db
+*.db-shm
+*.db-wal
+# build output
+/passport
+/bin/
+.DS_Store
