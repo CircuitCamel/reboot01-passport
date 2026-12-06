@@ -195,12 +195,11 @@ func (a *App) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := EventInput{
-		Name:      r.FormValue("name"),
-		Date:      r.FormValue("date"),
-		Tagline:   r.FormValue("tagline"),
-		Venue:     r.FormValue("venue"),
-		Organiser: r.FormValue("organiser"),
-		Stamp:     r.FormValue("stamp"),
+		Name:    r.FormValue("name"),
+		Date:    r.FormValue("date"),
+		Tagline: r.FormValue("tagline"),
+		Venue:   r.FormValue("venue"),
+		Stamp:   r.FormValue("stamp"),
 	}
 	if in.Stamp != "" {
 		if _, ok := stampDesign(in.Stamp); !ok {
@@ -316,7 +315,7 @@ func (a *App) handleScanAPI(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, err)
 		return
 	}
-	awarded, err := a.store.Award(st.ID, ev.ID)
+	awarded, err := a.store.Award(st.ID, ev.ID, a.adminName(r))
 	if err != nil {
 		a.serverError(w, err)
 		return

@@ -67,6 +67,13 @@ func (a *App) isAdmin(r *http.Request) bool {
 	return hmac.Equal([]byte(sig), []byte(a.sign(exp)))
 }
 
+// defaultVerifier is who verifies stamps while there is one shared admin
+// login. With separate admin accounts, adminName will return the account's name.
+const defaultVerifier = "Event Organisers"
+
+// adminName is the name recorded as "Verified by" on stamps this admin awards.
+func (a *App) adminName(r *http.Request) string { return defaultVerifier }
+
 func (a *App) checkPassword(pw string) bool {
 	// Hash both sides so the comparison is constant-time regardless of length.
 	x := sha256.Sum256([]byte(pw))

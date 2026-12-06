@@ -36,7 +36,6 @@ type Event struct {
 	EventDate     string // YYYY-MM-DD
 	Tagline       string
 	Venue         string
-	Organiser     string
 	Stamp         string // built-in stamp design key ("" = uploaded SVG only)
 	HasBadge      bool   // an SVG badge was uploaded
 	CreatedAt     time.Time
@@ -46,7 +45,8 @@ type Event struct {
 // Stamp is an event a student attended (one passport page).
 type Stamp struct {
 	Event
-	ScannedAt time.Time
+	ScannedAt  time.Time
+	VerifiedBy string // the admin who scanned the student in
 }
 
 var (
@@ -160,8 +160,8 @@ func (s *Store) migrate() error {
 		{"students", "cohort"},
 		{"events", "tagline"},
 		{"events", "venue"},
-		{"events", "organiser"},
 		{"events", "stamp"},
+		{"attendance", "verified_by"},
 	} {
 		has, err := s.hasColumn(c.table, c.col)
 		if err != nil {
@@ -173,7 +173,10 @@ func (s *Store) migrate() error {
 			}
 		}
 	}
-	return nil
+	// Stamps from before verifiers were recorded were all given by the
+	// shared council login.
+	_, err = s.db.Exec(`UPDATE attendance SET verified_by = ? WHERE verified_by = ''`, defaultVerifier)
+	return err
 }
 
 func (s *Store) hasColumn(table, col string) (bool, error) {
@@ -360,12 +363,11 @@ func (s *Store) DeleteStudent(id int64) error {
 
 // EventInput is what an admin enters for a new event.
 type EventInput struct {
-	Name      string
-	Date      string // YYYY-MM-DD
-	Tagline   string
-	Venue     string
-	Organiser string
-	Stamp     string // built-in stamp design key, or "" to use the uploaded SVG
+	Name    string
+	Date    string // YYYY-MM-DD
+	Tagline string
+	Venue   string
+	Stamp   string // built-in stamp design key, or "" to use the uploaded SVG
 }
 
 // CreateEvent stores an event. It needs a built-in stamp design, an uploaded
@@ -378,14 +380,17 @@ func (s *Store) CreateEvent(in EventInput, svg []byte) (*Event, error) {
 	if _, err := time.Parse("2006-01-02", in.Date); err != nil {
 		return nil, errors.New("event date must be YYYY-MM-DD")
 	}
+	if strings.TrimSpace(in.Venue) == "" {
+		return nil, errors.New("venue is required")
+	}
 	if in.Stamp == "" && len(svg) == 0 {
 		return nil, errors.New("choose a stamp design or upload an SVG badge")
 	}
 	if svg == nil {
 		svg = []byte{}
 	}
-	res, err := s.db.Exec(`INSERT INTO events(name, event_date, tagline, venue, organiser, stamp, badge_svg) VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		in.Name, in.Date, strings.TrimSpace(in.Tagline), strings.TrimSpace(in.Venue), strings.TrimSpace(in.Organiser), in.Stamp, svg)
+	res, err := s.db.Exec(`INSERT INTO events(name, event_date, tagline, venue, stamp, badge_svg) VALUES(?, ?, ?, ?, ?, ?)`,
+		in.Name, in.Date, strings.TrimSpace(in.Tagline), strings.TrimSpace(in.Venue), in.Stamp, svg)
 	if err != nil {
 		return nil, err
 	}
@@ -393,11 +398,11 @@ func (s *Store) CreateEvent(in EventInput, svg []byte) (*Event, error) {
 	return s.EventByID(id)
 }
 
-const eventCols = `e.id, e.name, e.event_date, e.tagline, e.venue, e.organiser, e.stamp, length(e.badge_svg) > 0, e.created_at`
+const eventCols = `e.id, e.name, e.event_date, e.tagline, e.venue, e.stamp, length(e.badge_svg) > 0, e.created_at`
 
 func scanEvent(row rowScanner, extra ...any) (*Event, error) {
 	var e Event
-	dest := append([]any{&e.ID, &e.Name, &e.EventDate, &e.Tagline, &e.Venue, &e.Organiser, &e.Stamp, &e.HasBadge, &e.CreatedAt}, extra...)
+	dest := append([]any{&e.ID, &e.Name, &e.EventDate, &e.Tagline, &e.Venue, &e.Stamp, &e.HasBadge, &e.CreatedAt}, extra...)
 	err := row.Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -447,10 +452,11 @@ func (s *Store) DeleteEvent(id int64) error {
 
 // ---- attendance ----
 
-// Award gives the event's badge to the student. It returns false if the
-// student already had it (scanning twice is harmless).
-func (s *Store) Award(studentID, eventID int64) (bool, error) {
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO attendance(student_id, event_id) VALUES(?, ?)`, studentID, eventID)
+// Award gives the event's stamp to the student, recording which admin
+// verified it. It returns false if the student already had it (scanning
+// twice is harmless and keeps the original verifier).
+func (s *Store) Award(studentID, eventID int64, verifiedBy string) (bool, error) {
+	res, err := s.db.Exec(`INSERT OR IGNORE INTO attendance(student_id, event_id, verified_by) VALUES(?, ?, ?)`, studentID, eventID, verifiedBy)
 	if err != nil {
 		return false, err
 	}
@@ -461,7 +467,7 @@ func (s *Store) Award(studentID, eventID int64) (bool, error) {
 // Stamps returns the student's stamps in the order they were earned.
 func (s *Store) Stamps(studentID int64) ([]Stamp, error) {
 	rows, err := s.db.Query(`
-		SELECT `+eventCols+`, a.scanned_at
+		SELECT `+eventCols+`, a.scanned_at, a.verified_by
 		FROM attendance a JOIN events e ON e.id = a.event_id
 		WHERE a.student_id = ?
 		ORDER BY a.scanned_at, e.id`, studentID)
@@ -472,11 +478,12 @@ func (s *Store) Stamps(studentID int64) ([]Stamp, error) {
 	var out []Stamp
 	for rows.Next() {
 		var at time.Time
-		e, err := scanEvent(rows, &at)
+		var by string
+		e, err := scanEvent(rows, &at, &by)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Stamp{Event: *e, ScannedAt: at})
+		out = append(out, Stamp{Event: *e, ScannedAt: at, VerifiedBy: by})
 	}
 	return out, rows.Err()
 }

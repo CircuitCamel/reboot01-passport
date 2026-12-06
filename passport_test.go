@@ -59,7 +59,7 @@ func TestPassportSpreads(t *testing.T) {
 	if hk.Page != 3 || hk.PageLabel != "03" || hk.Spread != 2 || hk.Serial != "R01-HK-0003" || hk.Ink != "#C2410C" || hk.Date != "05.12.2026" {
 		t.Fatalf("hackathon stamp: %+v", hk)
 	}
-	if hk.Tagline != "Team build sprint" || hk.Venue != notSet || hk.Organiser != notSet {
+	if hk.Tagline != "Team build sprint" || hk.Venue != notSet || hk.VerifiedBy != defaultVerifier {
 		t.Fatalf("defaults: %+v", hk)
 	}
 	if dd := v.Stamps[5]; dd.Spread != 4 || dd.Page != 7 {
@@ -137,17 +137,17 @@ func TestEventsWithStampDesigns(t *testing.T) {
 	// A built-in design needs no upload.
 	body, ct := multipartBody(t, map[string]string{
 		"name": "Winter Hackathon", "date": "2026-12-05", "stamp": "hackathon",
-		"tagline": "48 hours", "venue": "Reboot01 campus", "organiser": "Student Council",
+		"tagline": "48 hours", "venue": "Reboot01 campus",
 	}, "", "", "")
 	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)); !strings.Contains(msg, "Created event") {
 		t.Fatalf("create: %q", msg)
 	}
 	// Unknown design, or neither design nor upload, is refused.
-	body, ct = multipartBody(t, map[string]string{"name": "X", "date": "2026-12-05", "stamp": "nope"}, "", "", "")
+	body, ct = multipartBody(t, map[string]string{"name": "X", "date": "2026-12-05", "venue": "Lab", "stamp": "nope"}, "", "", "")
 	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)); msg != "Unknown stamp design." {
 		t.Fatalf("unknown: %q", msg)
 	}
-	body, ct = multipartBody(t, map[string]string{"name": "X", "date": "2026-12-05", "stamp": ""}, "", "", "")
+	body, ct = multipartBody(t, map[string]string{"name": "X", "date": "2026-12-05", "venue": "Lab", "stamp": ""}, "", "", "")
 	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)); !strings.Contains(msg, "Choose a stamp design") {
 		t.Fatalf("neither: %q", msg)
 	}
@@ -171,13 +171,17 @@ func TestEventsWithStampDesigns(t *testing.T) {
 	if grace.Cohort != "Cohort 7" {
 		t.Fatalf("cohort: %+v", grace)
 	}
-	e.app.store.Award(grace.ID, ev.ID)
+	// Award through the scanner, as an admin would.
+	scanBody := fmt.Sprintf(`{"event_id":%d,"code":%q}`, ev.ID, grace.Token)
+	if rr := e.admin(httptest.NewRequest("POST", "/admin/api/scan", strings.NewReader(scanBody)), "application/json"); !strings.Contains(rr.Body.String(), "awarded") {
+		t.Fatalf("scan: %s", rr.Body.String())
+	}
 	r := httptest.NewRequest("GET", "/jawaz", nil)
 	r.AddCookie(e.studentCookie(t, &grace))
 	html := e.do(r, "").Body.String()
 	for _, want := range []string{
 		"Hopper", "Grace", "Cohort 7", fmt.Sprintf("R01-%06d", grace.PassportNo),
-		`aria-label="Hackathon stamp"`, "Winter Hackathon", "48 hours", "Reboot01 campus", "Student Council",
+		`aria-label="Hackathon stamp"`, "Winter Hackathon", "48 hours", "Reboot01 campus", "Event Organisers",
 		"R01-HK-0002", "p. 02 · 05.12.2026", `data-go="2"`,
 		`class="pp-id-qr"`, "CHECK-IN QR",
 	} {
@@ -196,6 +200,32 @@ func TestEventsWithStampDesigns(t *testing.T) {
 	}
 }
 
+func TestVenueRequiredAndVerifierBackfill(t *testing.T) {
+	e := newEnv(t)
+	body, ct := multipartBody(t, map[string]string{"name": "X", "date": "2026-12-05", "stamp": "hackathon"}, "", "", "")
+	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)); !strings.Contains(msg, "venue is required") {
+		t.Fatalf("missing venue: %q", msg)
+	}
+
+	// A stamp given before verifiers were recorded shows "Event Organisers".
+	path := t.TempDir() + "/old.db"
+	s, _ := OpenStore(path)
+	st, _ := s.CreateStudent("Ada Lovelace", "ada")
+	ev, _ := s.CreateEvent(EventInput{Name: "Old event", Date: "2025-01-01", Venue: "Lab", Stamp: "demo-day"}, nil)
+	s.db.Exec(`ALTER TABLE attendance DROP COLUMN verified_by`)
+	s.db.Exec(`INSERT INTO attendance(student_id, event_id) VALUES(?, ?)`, st.ID, ev.ID)
+	s.Close()
+	s, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	stamps, _ := s.Stamps(st.ID)
+	if len(stamps) != 1 || stamps[0].VerifiedBy != "Event Organisers" {
+		t.Fatalf("backfill: %+v", stamps)
+	}
+}
+
 func TestMigrateAddsPassportDetailColumns(t *testing.T) {
 	path := t.TempDir() + "/old.db"
 	s, err := OpenStore(path)
@@ -205,7 +235,7 @@ func TestMigrateAddsPassportDetailColumns(t *testing.T) {
 	for _, q := range []string{
 		`ALTER TABLE students DROP COLUMN cohort`,
 		`ALTER TABLE events DROP COLUMN tagline`, `ALTER TABLE events DROP COLUMN venue`,
-		`ALTER TABLE events DROP COLUMN organiser`, `ALTER TABLE events DROP COLUMN stamp`,
+		`ALTER TABLE events DROP COLUMN stamp`, `ALTER TABLE attendance DROP COLUMN verified_by`,
 	} {
 		if _, err := s.db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -216,7 +246,7 @@ func TestMigrateAddsPassportDetailColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	for _, c := range [][2]string{{"students", "cohort"}, {"events", "tagline"}, {"events", "venue"}, {"events", "organiser"}, {"events", "stamp"}} {
+	for _, c := range [][2]string{{"students", "cohort"}, {"events", "tagline"}, {"events", "venue"}, {"events", "stamp"}, {"attendance", "verified_by"}} {
 		if ok, _ := s.hasColumn(c[0], c[1]); !ok {
 			t.Errorf("%s.%s not added", c[0], c[1])
 		}

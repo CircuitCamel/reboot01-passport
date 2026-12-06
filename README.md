@@ -22,7 +22,7 @@ make run
 Open http://localhost:8080/admin and log in with that password.
 
 1. **Create an event** — name, date, a stamp design (or your own SVG badge, see
-   `examples/badge-welcome.svg`), and optionally tagline, venue and organiser.
+   `examples/badge-welcome.svg`), venue, and optionally a tagline.
 2. **Students** — they sign in with reboot01 themselves, or add/import them
    ahead of time with their reboot01 username as `student_code` (`examples/students.csv`).
 3. **Students open their passport** at `/jawaz` after signing in. *Print QR cards*
@@ -186,7 +186,8 @@ Everything on it comes from data, not markup:
 | ID page | Login, cohort, date of issue | `student_code`, `cohort`, when the passport was created |
 | ID page | Passport no. `R01-000000` and the machine-readable lines | the passport number (same number as `#00000` in admin) |
 | Stamp pages | One page per event attended, in the order earned | attendance |
-| Stamp pages | Stamp, name, tagline, date (DD.MM.YYYY), venue, "verified by", stamp no. | the event |
+| Stamp pages | Stamp, name, tagline, date (DD.MM.YYYY), venue, stamp no. | the event |
+| Stamp pages | "Verified by" | the admin who scanned the student in, recorded with the stamp. With the single shared council login this is always **Event Organisers** (`defaultVerifier` / `adminName` in `auth.go`, the place to change when admin accounts are added) |
 
 Empty pages fill out the last spread, so there is always room for the next stamp.
 The "Show check-in QR" button opens the QR students show at events.

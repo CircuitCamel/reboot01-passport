@@ -42,25 +42,28 @@ func TestStudentsAndAward(t *testing.T) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 
-	ev, err := s.CreateEvent(EventInput{Name: "Hackathon", Date: "2026-12-01"}, []byte(sampleSVG))
+	ev, err := s.CreateEvent(EventInput{Name: "Hackathon", Date: "2026-12-01", Venue: "Lab"}, []byte(sampleSVG))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateEvent(EventInput{Name: "Bad date", Date: "12/01/2026"}, []byte(sampleSVG)); err == nil {
+	if _, err := s.CreateEvent(EventInput{Name: "Bad date", Date: "12/01/2026", Venue: "Lab"}, []byte(sampleSVG)); err == nil {
 		t.Fatal("expected date validation error")
 	}
+	if _, err := s.CreateEvent(EventInput{Name: "No venue", Date: "2026-12-01"}, []byte(sampleSVG)); err == nil {
+		t.Fatal("expected venue to be required")
+	}
 
-	ok, err := s.Award(st.ID, ev.ID)
+	ok, err := s.Award(st.ID, ev.ID, "Event Organisers")
 	if err != nil || !ok {
 		t.Fatalf("first award = %v, %v", ok, err)
 	}
-	ok, err = s.Award(st.ID, ev.ID)
+	ok, err = s.Award(st.ID, ev.ID, "Someone Else")
 	if err != nil || ok {
 		t.Fatalf("second award should be a no-op, got %v, %v", ok, err)
 	}
 
 	stamps, err := s.Stamps(st.ID)
-	if err != nil || len(stamps) != 1 || stamps[0].Name != "Hackathon" {
+	if err != nil || len(stamps) != 1 || stamps[0].Name != "Hackathon" || stamps[0].VerifiedBy != "Event Organisers" {
 		t.Fatalf("stamps = %+v, %v", stamps, err)
 	}
 

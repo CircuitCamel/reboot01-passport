@@ -24,8 +24,7 @@
         </select>
       </label>
       <label>Tagline <input name="tagline" maxlength="80" placeholder="Shown under the event name"></label>
-      <label>Venue <input name="venue" maxlength="80" placeholder="Reboot01 campus"></label>
-      <label>Verified by <input name="organiser" maxlength="80" placeholder="Student Council"></label>
+      <label>Venue <input name="venue" required maxlength="80" placeholder="Reboot01 campus"></label>
       <label>Own badge (SVG, optional with a stamp design) <input type="file" name="badge" accept=".svg,image/svg+xml"></label>
       <button class="btn">Create event</button>
     </form>
@@ -36,7 +35,7 @@
         <img class="badge-thumb" src="/badge/{{.ID}}.svg" alt="">
         <div class="card-body">
           <strong>{{.Name}}</strong>
-          <span class="muted">{{.EventDate}} · {{.AttendeeCount}} attended</span>
+          <span class="muted">{{.EventDate}} · {{.Venue}} · {{.AttendeeCount}} attended</span>
           <div class="actions">
             <a class="btn small" href="/admin/scan?event={{.ID}}">Scan</a>
             <form method="post" action="/admin/events/{{.ID}}/delete" class="inline confirm" data-confirm="Delete {{.Name}}? Its badge will be removed from every passport.">

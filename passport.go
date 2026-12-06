@@ -69,18 +69,18 @@ type IDView struct {
 
 // StampView is one stamp in the passport.
 type StampView struct {
-	EventID   int64
-	Name      string
-	Tagline   string
-	Date      string // DD.MM.YYYY
-	Venue     string
-	Organiser string
-	Kind      string // built-in stamp key, "" for an uploaded SVG
-	Ink       string
-	Serial    string
-	Page      int
-	PageLabel string
-	Spread    int
+	EventID    int64
+	Name       string
+	Tagline    string
+	Date       string // DD.MM.YYYY
+	Venue      string
+	VerifiedBy string
+	Kind       string // built-in stamp key, "" for an uploaded SVG
+	Ink        string
+	Serial     string
+	Page       int
+	PageLabel  string
+	Spread     int
 }
 
 // PageView is one stamp page: a stamp, or empty (Stamp == nil).
@@ -168,15 +168,18 @@ func buildPassportView(st *Student, stamps []Stamp) PassportView {
 	for i, s := range stamps {
 		n := i + 2
 		sv := &StampView{
-			EventID:   s.ID,
-			Name:      s.Name,
-			Tagline:   s.Tagline,
-			Date:      dmy(s.EventDate),
-			Venue:     orDash(s.Venue),
-			Organiser: orDash(s.Organiser),
-			Ink:       "#14202E",
-			Page:      n,
-			PageLabel: fmt.Sprintf("%02d", n),
+			EventID:    s.ID,
+			Name:       s.Name,
+			Tagline:    s.Tagline,
+			Date:       dmy(s.EventDate),
+			Venue:      orDash(s.Venue),
+			VerifiedBy: s.VerifiedBy,
+			Ink:        "#14202E",
+			Page:       n,
+			PageLabel:  fmt.Sprintf("%02d", n),
+		}
+		if sv.VerifiedBy == "" {
+			sv.VerifiedBy = defaultVerifier
 		}
 		code := initials(s.Name)
 		if d, ok := stampDesign(s.Stamp); ok {

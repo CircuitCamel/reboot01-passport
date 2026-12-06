@@ -115,14 +115,14 @@ func TestFullFlow(t *testing.T) {
 	}
 
 	// Malicious badge is rejected.
-	body, ct = multipartBody(t, map[string]string{"name": "Bad", "date": "2026-12-01"}, "badge", "b.svg", `<svg onload="alert(1)"/>`)
+	body, ct = multipartBody(t, map[string]string{"name": "Bad", "date": "2026-12-01", "venue": "Lab"}, "badge", "b.svg", `<svg onload="alert(1)"/>`)
 	rr = e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)
 	if msg := flashMsg(rr); !strings.HasPrefix(msg, "Badge rejected") {
 		t.Fatalf("bad svg msg = %q", msg)
 	}
 
 	// Good badge is accepted.
-	body, ct = multipartBody(t, map[string]string{"name": "Hackathon", "date": "2026-12-01"}, "badge", "b.svg", sampleSVG)
+	body, ct = multipartBody(t, map[string]string{"name": "Hackathon", "date": "2026-12-01", "venue": "Lab"}, "badge", "b.svg", sampleSVG)
 	rr = e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)
 	if msg := flashMsg(rr); !strings.Contains(msg, "Created event Hackathon") {
 		t.Fatalf("create event msg = %q", msg)

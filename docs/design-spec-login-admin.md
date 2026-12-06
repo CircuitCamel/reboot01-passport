@@ -223,8 +223,11 @@ into a menu on phones):
   - **Stamp design** (StampPicker): six options showing each stamp's small icon and
     name, plus "Upload my own SVG". Default: Piscine Go.
   - Tagline (optional, max 80): "Shown under the event name"
-  - Venue (optional, max 80): placeholder "Reboot01 campus"
-  - Verified by (optional, max 80): placeholder "Student Council"
+  - Venue* (max 80): placeholder "Reboot01 campus"
+  - There is **no "Verified by" field**: each stamp records the admin who scanned the
+    student in. With today's single shared login that is "Event Organisers"; separate
+    admin accounts are planned, so leave room in the header for the signed-in admin's
+    name (e.g. "Event Organisers" next to Log out).
   - Own badge: SVG file upload, max 1 MB. Required only when "Upload my own SVG" is
     chosen; otherwise optional. Hint: "Plain SVG only, no scripts or external links."
   - Button: **"Create event"**
