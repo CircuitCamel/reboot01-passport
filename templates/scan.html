@@ -1,0 +1,51 @@
+{{define "title"}}Scanner{{end}}
+{{define "body"}}
+<header class="topbar">
+  <a href="/admin">← Admin</a>
+  <strong>Scanner</strong>
+</header>
+<main class="wrap scan-wrap">
+  {{if .Event}}
+    <div class="scan-event">
+      <img class="badge-thumb" src="/badge/{{.Event.ID}}.svg" alt="">
+      <div><strong>{{.Event.Name}}</strong><br><span class="muted">{{.Event.EventDate}} · <a href="/admin/scan">change event</a></span></div>
+    </div>
+
+    <div id="scanner" data-event="{{.Event.ID}}">
+      <div class="video-box">
+        <video id="video" playsinline muted></video>
+        <div class="reticle" aria-hidden="true"></div>
+        <button id="start" class="btn big" type="button">Start camera</button>
+      </div>
+      <div id="result" class="result idle" role="status">Point the camera at a passport QR code.</div>
+
+      <form id="manual" class="manual">
+        <input id="manual-code" placeholder="…or paste passport link / code" autocomplete="off">
+        <button class="btn">Award</button>
+      </form>
+
+      <h3>This session</h3>
+      <ol id="log" class="scan-log"></ol>
+    </div>
+    <script src="/static/scan.js"></script>
+  {{else}}
+    <section class="panel">
+      <h2>Which event are you scanning for?</h2>
+      {{if .Events}}
+      <ul class="cards">
+        {{range .Events}}
+        <li class="card">
+          <img class="badge-thumb" src="/badge/{{.ID}}.svg" alt="">
+          <div class="card-body">
+            <strong>{{.Name}}</strong>
+            <span class="muted">{{.EventDate}} · {{.AttendeeCount}} attended</span>
+            <div class="actions"><a class="btn small" href="/admin/scan?event={{.ID}}">Scan for this event</a></div>
+          </div>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}<p class="muted">No events yet — <a href="/admin">create one first</a>.</p>{{end}}
+    </section>
+  {{end}}
+</main>
+{{end}}
