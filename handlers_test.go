@@ -306,3 +306,42 @@ func TestOnlyIntraThemes(t *testing.T) {
 		t.Error("VT323 font is still bundled")
 	}
 }
+
+func TestNewDesignPages(t *testing.T) {
+	e := newEnv(t)
+
+	// Sign-in and council login use the design's stylesheet and components.
+	home := e.do(httptest.NewRequest("GET", "/", nil), "").Body.String()
+	if !strings.Contains(home, "/static/app.css") || !strings.Contains(home, `class="hdr"`) || strings.Contains(home, "/static/style.css") {
+		t.Error("home page isn't on the new design")
+	}
+	rr := e.do(httptest.NewRequest("POST", "/admin/login", strings.NewReader("password=wrong")), "application/x-www-form-urlencoded")
+	if body := rr.Body.String(); !strings.Contains(body, `aria-invalid="true"`) || !strings.Contains(body, "Wrong password.") || strings.Contains(body, `value="wrong"`) {
+		t.Error("wrong-password state missing (or the password was echoed back)")
+	}
+
+	// Errors from the event form come back red with the form open.
+	body, ct := multipartBody(t, map[string]string{"name": "X", "date": "2026-12-05", "venue": "Lab", "stamp": ""}, "", "", "")
+	rr = e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)
+	loc := rr.Header().Get("Location")
+	if !strings.Contains(loc, "t=err") || !strings.Contains(loc, "f=event") {
+		t.Fatalf("event error redirect: %s", loc)
+	}
+	dash := e.admin(httptest.NewRequest("GET", loc, nil), "").Body.String()
+	if !strings.Contains(dash, "banner banner-err") || !strings.Contains(dash, `id="new-event" data-open="true"`) {
+		t.Error("error banner / open form missing")
+	}
+
+	// Successes are green; the form is closed once events exist.
+	body, ct = multipartBody(t, map[string]string{"name": "Demo Day", "date": "2026-12-05", "venue": "Lab", "stamp": "demo-day"}, "", "", "")
+	loc = e.admin(httptest.NewRequest("POST", "/admin/events", body), ct).Header().Get("Location")
+	dash = e.admin(httptest.NewRequest("GET", loc, nil), "").Body.String()
+	for _, want := range []string{"banner banner-ok", `id="new-event" data-open="false"`, "Council dashboard", `data-confirm="event" data-target="Demo Day"`, `id="confirm-dialog"`, `aria-label="Demo Day stamp"`} {
+		if !strings.Contains(dash, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+	if strings.Contains(dash, ` style="`) {
+		t.Error("inline styles would be blocked by the CSP")
+	}
+}

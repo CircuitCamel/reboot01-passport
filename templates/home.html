@@ -1,18 +1,37 @@
-{{define "title"}}Student Passport{{end}}
-{{define "bodyclass"}}center{{end}}
+{{/* Student sign-in (/), from the "Student sign-in" design. States: signed
+     out, welcome back (.Me), sign-in unavailable, error banner (.Error). */}}
+{{define "title"}}Event passport · Reboot01{{end}}
+{{define "styles"}}<link rel="stylesheet" href="{{asset "/static/app.css"}}"><link rel="stylesheet" href="{{asset "/static/passport.css"}}">{{end}}
+{{define "toggleclass"}}toggle toggle-fixed{{end}}
+{{define "bodyclass"}}app{{end}}
 {{define "body"}}
-<main class="panel narrow">
-  <h1>Student Passport</h1>
-  {{with .Error}}<p class="flash bad">{{.}}</p>{{end}}
-  {{if .Me}}
-    <p>Welcome back, {{.Me.Name}}!</p>
-    <p><a class="btn big" href="/jawaz">Open my passport</a></p>
-    <form method="post" action="/signout" class="inline"><button class="link muted">Not you? Sign out</button></form>
-  {{else if .GiteaEnabled}}
-    <p>Collect a badge at every student council event.</p>
-    <p><a class="btn big" href="/login">Sign in with reboot01</a></p>
-  {{else}}
-    <p>Student sign-in isn't available yet. Check back soon!</p>
-  {{end}}
+{{template "app/header" "student"}}
+<main class="main">
+  <div class="hero">
+    <div class="hero-cover">{{template "pp/cover"}}</div>
+    <div class="hero-text">
+      <p class="eyebrow">Reboot01 Coding Institute · Bahrain</p>
+      {{if .Me}}
+        <h1 class="h1">Welcome back, {{.FirstName}}!</h1>
+        <div class="row gap-8">
+          <a class="btn btn-primary btn-lg" href="/jawaz">Open my passport<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+          <form method="post" action="/signout"><button class="btn btn-text">Not you? Sign out</button></form>
+        </div>
+      {{else if .GiteaEnabled}}
+        <h1 class="h1">Your event passport</h1>
+        <p class="lead lead-lg">Collect a stamp at every Reboot01 event.</p>
+        {{with .Error}}<div class="w-full">{{template "app/banner" (dict "Tone" "err" "Msg" . "Dismiss" false)}}</div>{{end}}
+        <div class="stack gap-10">
+          <a class="btn btn-primary btn-lg" href="/login">Sign in with reboot01<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+          <p class="hint">You'll sign in on learn.reboot01.com, then come back here.</p>
+        </div>
+      {{else}}
+        <h1 class="h1">Your event passport</h1>
+        {{with .Error}}<div class="w-full">{{template "app/banner" (dict "Tone" "err" "Msg" . "Dismiss" false)}}</div>{{end}}
+        <div class="w-full">{{template "app/banner" (dict "Tone" "warn" "Msg" "Student sign-in isn't available yet. Check back soon!" "Dismiss" false)}}</div>
+      {{end}}
+    </div>
+  </div>
 </main>
+<script src="{{asset "/static/app.js"}}"></script>
 {{end}}

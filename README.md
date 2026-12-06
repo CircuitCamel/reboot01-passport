@@ -217,9 +217,13 @@ cover, ID page, stamp page, shared line art), `passport.go` (builds the page dat
 ## Design
 
 The passport page was built from the "Reboot01 Event Passport" Claude Design canvas.
-[`docs/design-spec-login-admin.md`](docs/design-spec-login-admin.md) is the brief for
-designing the sign-in pages and council admin in the same style (paste it into Claude
-Design on that canvas).
+[`docs/design-spec-login-admin.md`](docs/design-spec-login-admin.md) was the brief for
+the sign-in pages and council admin, designed on the same canvas ("Sign-in & admin").
+
+Built from it so far: student sign-in (`/`), council login (`/admin/login`) and the
+council dashboard (`/admin`), using `static/app.css` (the design's shared stylesheet),
+`static/app.js` and the components in `templates/app/components.html` (AppHeader,
+Banner, Field, ConfirmDialog). The scanner and print pages still use the older look.
 
 ## Stamp designs
 

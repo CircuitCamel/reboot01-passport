@@ -1,101 +1,152 @@
-{{define "title"}}Council Admin{{end}}
+{{/* Council dashboard (/admin), from the "Admin dashboard" design. */}}
+{{define "title"}}Council dashboard · Reboot01{{end}}
+{{define "styles"}}<link rel="stylesheet" href="{{asset "/static/app.css"}}">{{end}}
+{{define "toggleclass"}}toggle toggle-fixed{{end}}
+{{define "bodyclass"}}app{{end}}
 {{define "body"}}
-<header class="topbar">
-  <strong>Council Admin</strong>
-  <nav>
-    <a href="/admin/scan">Scanner</a>
-    <a href="/admin/print">Print QR cards</a>
-    <a href="/admin/students.csv">Export CSV</a>
-    <form method="post" action="/admin/logout" class="inline"><button class="link">Log out</button></form>
-  </nav>
-</header>
-<main class="wrap">
-  {{with .Msg}}<p class="flash">{{.}}</p>{{end}}
+{{template "app/header" "admin"}}
+<main class="main">
 
-  <section class="panel">
-    <h2>Events</h2>
-    <form method="post" action="/admin/events" enctype="multipart/form-data" class="grid-form event-form">
-      <label>Event name <input name="name" required maxlength="80" placeholder="Hackathon 2026"></label>
-      <label>Date <input type="date" name="date" required></label>
-      <label>Stamp design
-        <select name="stamp">
-          {{range .Designs}}<option value="{{.Key}}">{{.Name}}</option>{{end}}
-          <option value="">Uploaded SVG (below)</option>
-        </select>
-      </label>
-      <label>Tagline <input name="tagline" maxlength="80" placeholder="Shown under the event name"></label>
-      <label>Venue <input name="venue" required maxlength="80" placeholder="Reboot01 campus"></label>
-      <label>Own badge (SVG, optional with a stamp design) <input type="file" name="badge" accept=".svg,image/svg+xml"></label>
-      <button class="btn">Create event</button>
-    </form>
-    {{if .Events}}
-    <ul class="cards">
-      {{range .Events}}
-      <li class="card">
-        <img class="badge-thumb" src="/badge/{{.ID}}.svg" alt="">
-        <div class="card-body">
-          <strong>{{.Name}}</strong>
-          <span class="muted">{{.EventDate}} · {{.Venue}} · {{.AttendeeCount}} attended</span>
-          <div class="actions">
-            <a class="btn small" href="/admin/scan?event={{.ID}}">Scan</a>
-            <form method="post" action="/admin/events/{{.ID}}/delete" class="inline confirm" data-confirm="Delete {{.Name}}? Its badge will be removed from every passport.">
-              <button class="btn small danger">Delete</button>
-            </form>
-          </div>
+  {{with .Msg}}<div>{{template "app/banner" (dict "Tone" $.MsgTone "Msg" . "Dismiss" true)}}</div>{{end}}
+
+  <div class="stack gap-8">
+    <p class="eyebrow">Reboot01 · Event passport<span class="ar" lang="ar" dir="rtl">جواز الفعاليات</span></p>
+    <h1 class="h1-sm">Council dashboard</h1>
+  </div>
+
+  <div class="stats">
+    <div class="card stat"><span class="label">Events</span><span class="stat-n">{{len .Events}}</span></div>
+    <div class="card stat"><span class="label">Students</span><span class="stat-n">{{len .Students}}</span></div>
+    <div class="card stat"><span class="label">Stamps given</span><span class="stat-n">{{.StampsGiven}}</span></div>
+  </div>
+
+  {{/* ---------- Events ---------- */}}
+  <section class="sec" aria-labelledby="events-h">
+    <div class="sec-head">
+      <h2 class="h2" id="events-h">Events <span class="count">({{len .Events}})</span></h2>
+      <button type="button" class="btn btn-primary" data-toggle="new-event" aria-expanded="{{if .FormOpen}}true{{else}}false{{end}}" aria-controls="new-event"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>New event</button>
+    </div>
+
+    <form class="card card-pad stack gap-22 collapsible" id="new-event" data-open="{{if .FormOpen}}true{{else}}false{{end}}" method="post" action="/admin/events" enctype="multipart/form-data">
+      <div class="sec-head">
+        <h3 class="h3">Create event</h3>
+        <button type="button" class="btn btn-text" data-toggle="new-event">Close</button>
+      </div>
+      <div class="form-grid">
+        {{template "app/field" (dict "Label" "Event name" "ID" "ev-name" "Name" "name" "Placeholder" "Hackathon 2026" "Max" 80 "Required" true)}}
+        {{template "app/field" (dict "Label" "Date" "ID" "ev-date" "Name" "date" "Type" "date" "Required" true)}}
+      </div>
+      <fieldset class="picker">
+        <legend class="label">Stamp design<span class="req" aria-hidden="true">*</span></legend>
+        <div class="picker-grid">
+          {{range $i, $d := .Designs}}
+          <label class="pick">
+            <input class="sr-only" type="radio" name="stamp" value="{{$d.Key}}"{{if eq $i 0}} checked{{end}}>
+            <span class="paper pick-tile">{{stampIcon $d.Key}}</span>
+            <span>{{$d.Name}}</span>
+            <span class="pick-dot" aria-hidden="true"></span>
+          </label>
+          {{end}}
+          <label class="pick pick-own">
+            <input class="sr-only" type="radio" name="stamp" value="">
+            <span class="paper pick-tile"><svg class="pick-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"></path></svg></span>
+            <span>Upload my own SVG</span>
+            <span class="pick-dot" aria-hidden="true"></span>
+          </label>
         </div>
-      </li>
+      </fieldset>
+      <div class="form-grid">
+        {{template "app/field" (dict "Label" "Tagline" "ID" "ev-tagline" "Name" "tagline" "Max" 80 "Hint" "Shown under the event name")}}
+        {{template "app/field" (dict "Label" "Venue" "ID" "ev-venue" "Name" "venue" "Placeholder" "Reboot01 campus" "Max" 80 "Required" true)}}
+      </div>
+      {{template "app/field" (dict "Label" "Own badge (SVG)" "ID" "ev-badge" "Name" "badge" "Type" "file" "Accept" ".svg,image/svg+xml" "Hint" "Plain SVG only, no scripts or external links. Under 1 MB. Required only when “Upload my own SVG” is chosen.")}}
+      <p class="hint">Stamps are verified by the admin who scans the student in (for now: Event Organisers).</p>
+      <div class="row"><button type="submit" class="btn btn-primary">Create event</button></div>
+    </form>
+
+    {{if .Events}}
+    <div class="ev-grid">
+      {{range .Events}}
+      <article class="card ev">
+        <div class="paper ev-stamp">{{if .Stamp}}{{stamp .Stamp (dmy .EventDate)}}{{else}}<img src="/badge/{{.ID}}.svg" alt="{{.Name}} stamp">{{end}}</div>
+        <div class="ev-body">
+          <div class="row gap-8"><h3 class="ev-name">{{.Name}}</h3>{{if eq .EventDate $.Today}}<span class="tag tag-today">Today</span>{{end}}</div>
+          <div class="ev-meta"><span>{{dmy .EventDate}}</span><span>{{.AttendeeCount}} attended</span>{{with .Venue}}<span>{{.}}</span>{{end}}</div>
+        </div>
+        <div class="ev-actions">
+          <a class="btn btn-primary" href="/admin/scan?event={{.ID}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"></path></svg>Scan</a>
+          <form method="post" action="/admin/events/{{.ID}}/delete" data-confirm="event" data-target="{{.Name}}">
+            <button class="btn btn-danger" aria-label="Delete {{.Name}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>Delete</button>
+          </form>
+        </div>
+      </article>
       {{end}}
-    </ul>
-    {{else}}<p class="muted">No events yet.</p>{{end}}
+    </div>
+    {{else}}
+    <div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg><p>No events yet. Create one to start stamping passports.</p></div>
+    {{end}}
   </section>
 
-  <section class="panel">
-    <h2>Students <span class="muted">({{len .Students}})</span></h2>
-    {{if .Reboot}}
-    <form method="post" action="/admin/students/sync" class="sync-form">
-      <button class="btn small">Sync with Reboot ID</button>
-      <span class="muted">Fills in first and last names, Reboot ID and cohort for every student.</span>
-    </form>
-    {{end}}
-    <div class="two-col">
-      <form method="post" action="/admin/students" class="grid-form">
-        <h3>Add one</h3>
-        <label>Full name <input name="name" required maxlength="100"></label>
-        <label>reboot01 username <input name="student_code" required maxlength="50"></label>
-        <label>Cohort (optional) <input name="cohort" maxlength="50"></label>
-        <button class="btn">Add student</button>
+  {{/* ---------- Students ---------- */}}
+  <section class="sec" aria-labelledby="students-h">
+    <div class="sec-head">
+      <h2 class="h2" id="students-h">Students <span class="count">({{len .Students}})</span></h2>
+      {{if .Reboot}}
+      <form method="post" action="/admin/students/sync"><button class="btn btn-sm" title="Fills in first and last names, Reboot ID and cohort for every student"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4.6L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.6L20 16M20 20v-4h-4"></path></svg>Sync with Reboot ID</button></form>
+      {{end}}
+    </div>
+    <div class="students-forms">
+      <form class="card card-pad stack gap-18" method="post" action="/admin/students">
+        <h3 class="h3">Add one</h3>
+        {{template "app/field" (dict "Label" "Full name" "ID" "st-name" "Name" "name" "Max" 100 "Required" true)}}
+        {{template "app/field" (dict "Label" "reboot01 username" "ID" "st-user" "Name" "student_code" "Max" 50 "Mono" true "Required" true)}}
+        {{template "app/field" (dict "Label" "Cohort" "ID" "st-cohort" "Name" "cohort" "Max" 50 "Hint" "Optional")}}
+        <p class="hint">Students who sign in with reboot01 are added automatically.{{if .Reboot}} Names, Reboot ID and cohort are filled in from Reboot ID.{{end}}</p>
+        <div class="row"><button type="submit" class="btn btn-primary">Add student</button></div>
       </form>
-      <form method="post" action="/admin/students/import" enctype="multipart/form-data" class="grid-form">
-        <h3>Import CSV</h3>
-        <p class="muted">Columns: <code>name,student_code,cohort</code> (cohort and header row optional). <code>student_code</code> is the reboot01 username, so the student is linked when they sign in. Existing ones are skipped.</p>
-        <label>CSV file <input type="file" name="csv" accept=".csv,text/csv"></label>
-        <label>…or paste <textarea name="csv_text" rows="3" placeholder="Ada Lovelace,S001"></textarea></label>
-        <button class="btn">Import</button>
+
+      <form class="card card-pad stack gap-18" method="post" action="/admin/students/import" enctype="multipart/form-data">
+        <h3 class="h3">Import CSV</h3>
+        {{template "app/field" (dict "Label" "CSV file" "ID" "csv-file" "Name" "csv" "Type" "file" "Accept" ".csv,text/csv")}}
+        {{template "app/field" (dict "Label" "…or paste CSV text" "ID" "csv-text" "Name" "csv_text" "Multiline" true "Placeholder" "name,student_code,cohort\nFatima Al Khalifa,fkhalifa,2025-B")}}
+        <p class="hint">Columns <span class="mono">name,student_code,cohort</span> (cohort and header row optional). student_code is the reboot01 username, so the student is linked when they sign in. Existing ones are skipped.</p>
+        <div class="row"><button type="submit" class="btn btn-primary">Import</button></div>
       </form>
     </div>
+
     {{if .Students}}
-    <table>
-      <thead><tr><th>No.</th><th>Name</th><th>Username</th><th>Reboot ID</th><th>Cohort</th><th>Badges</th><th></th></tr></thead>
-      <tbody>
+    <div class="field search-field">
+      <label class="label" for="st-search">Search</label>
+      <div class="search">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+        <input class="input input-search" id="st-search" type="search" placeholder="Search name or username" autocomplete="off">
+      </div>
+    </div>
+    <div class="st-table">
+      <div class="st-head" aria-hidden="true"><span>No.</span><span>Name</span><span>Username</span><span>Reboot ID</span><span>Cohort</span><span class="st-h-right">Stamps</span><span></span></div>
       {{range .Students}}
-        <tr>
-          <td>{{passno .PassportNo}}</td>
-          <td>{{if or .FirstName .LastName}}{{.FirstName}} {{.LastName}}{{else}}{{.Name}}{{end}}</td>
-          <td>{{.StudentCode}}</td>
-          <td>{{if .RebootID}}{{.RebootID}}{{else}}<span class="muted">—</span>{{end}}</td>
-          <td>{{or .Cohort "—"}}</td>
-          <td>{{.BadgeCount}}</td>
-          <td>
-            <form method="post" action="/admin/students/{{.ID}}/delete" class="inline confirm" data-confirm="Delete {{.Name}} and their passport?">
-              <button class="btn small danger">Delete</button>
-            </form>
-          </td>
-        </tr>
+      {{$name := .Name}}{{if or .FirstName .LastName}}{{$name = printf "%s %s" .FirstName .LastName}}{{end}}
+      <div class="st-row" data-search="{{lower $name}} {{lower .Name}} {{lower .StudentCode}}">
+        <span class="st-cell st-no"><span class="st-lab">No.</span>{{passno .PassportNo}}</span>
+        <span class="st-cell st-name"><span class="st-lab">Name</span>{{$name}}</span>
+        <span class="st-cell st-user"><span class="st-lab">Username</span>{{.StudentCode}}</span>
+        <span class="st-cell st-rid"><span class="st-lab">Reboot ID</span>{{if .RebootID}}{{.RebootID}}{{else}}—{{end}}</span>
+        <span class="st-cell st-cohort"><span class="st-lab">Cohort</span>{{or .Cohort "—"}}</span>
+        <span class="st-cell st-stamps"><span class="st-lab">Stamps</span>{{.BadgeCount}}</span>
+        <span class="st-cell st-act">
+          <form method="post" action="/admin/students/{{.ID}}/delete" data-confirm="student" data-target="{{$name}}">
+            <button class="btn btn-danger btn-sm" aria-label="Delete {{$name}}">Delete</button>
+          </form>
+        </span>
+      </div>
       {{end}}
-      </tbody>
-    </table>
+      <p class="hint st-none" id="st-none" hidden>No students match “<span id="st-none-q"></span>”.</p>
+    </div>
+    {{else}}
+    <div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c.8-3.5 3.3-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.6 2.6 3 5.2"></path></svg><p>No students yet. They appear when they sign in, or add them above.</p></div>
     {{end}}
   </section>
 </main>
-<script src="{{asset "/static/admin.js"}}"></script>
+{{template "app/confirm"}}
+<script src="{{asset "/static/app.js"}}"></script>
 {{end}}

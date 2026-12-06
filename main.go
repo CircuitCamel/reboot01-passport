@@ -163,6 +163,23 @@ var templateFuncs = template.FuncMap{
 	"upper":  strings.ToUpper,
 	"passno": func(n int64) string { return fmt.Sprintf("#%05d", n) },
 	"date":   func(t time.Time) string { return t.Format("2006-01-02") },
+	"dmy":    dmy,
+	"lower":  strings.ToLower,
+	// dict builds a map for passing several values to a partial.
+	"dict": func(kv ...any) (map[string]any, error) {
+		if len(kv)%2 != 0 {
+			return nil, fmt.Errorf("dict needs key/value pairs")
+		}
+		m := map[string]any{}
+		for i := 0; i < len(kv); i += 2 {
+			k, ok := kv[i].(string)
+			if !ok {
+				return nil, fmt.Errorf("dict keys must be strings")
+			}
+			m[k] = kv[i+1]
+		}
+		return m, nil
+	},
 }
 
 func (a *App) loadTemplates() error {
@@ -194,7 +211,7 @@ func (a *App) loadTemplates() error {
 			continue
 		}
 		// Every page can use the passport page components.
-		t, err := template.New(name).Funcs(funcs).ParseFS(assets, "templates/base.html", f, "templates/passport/*.html")
+		t, err := template.New(name).Funcs(funcs).ParseFS(assets, "templates/base.html", f, "templates/passport/*.html", "templates/app/*.html")
 		if err != nil {
 			return fmt.Errorf("template %s: %w", name, err)
 		}

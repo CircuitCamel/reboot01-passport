@@ -18,6 +18,16 @@ func (a *App) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	if st != nil {
 		data["Me"] = st
+		first := st.FirstName
+		if first == "" {
+			_, given := splitName(st.Name)
+			if f := strings.Fields(given); len(f) > 0 {
+				first = f[0]
+			} else {
+				first = st.Name
+			}
+		}
+		data["FirstName"] = first
 	}
 	a.render(w, r, "home", data)
 }

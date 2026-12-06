@@ -1,0 +1,72 @@
+{{/* Shared components from the "Sign-in & admin" design: AppHeader, Banner,
+     Field and ConfirmDialog. Pages pass settings with dict. */}}
+
+{{/* AppHeader. Data: "student", "council" or "admin". */}}
+{{define "app/header"}}
+<header class="hdr">
+  <div class="hdr-in">
+    <div class="hdr-left">
+      <a class="hdr-brand" href="{{if eq . "student"}}/{{else if eq . "council"}}/admin/login{{else}}/admin{{end}}">
+        <img class="hdr-logo" src="/static/brand/reboot01-logo.webp" alt="Reboot01">
+        <span class="hdr-div" aria-hidden="true"></span>
+        <span class="hdr-kicker">{{if eq . "student"}}Event passport{{else if eq . "council"}}Council{{else}}Council admin{{end}}</span>
+      </a>
+    </div>
+    {{if eq . "admin"}}
+    <nav class="hdr-nav" aria-label="Council admin">
+      <a class="hdr-link hdr-cta" href="/admin/scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"></path></svg>Scanner</a>
+      <a class="hdr-link" href="/admin/print"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6"></path><rect x="3" y="9" width="18" height="8" rx="2"></rect><path d="M7 14h10v7H7z"></path></svg>Print QR cards</a>
+      <a class="hdr-link" href="/admin/students.csv" download="passports.csv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>Export CSV</a>
+      <form method="post" action="/admin/logout"><button class="hdr-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"></path></svg>Log out</button></form>
+    </nav>
+    {{end}}
+  </div>
+</header>
+{{end}}
+
+{{/* Banner. Data: dict "Tone" ok|warn|err, "Msg", "Dismiss" bool. */}}
+{{define "app/banner"}}
+<div class="banner banner-{{.Tone}}" role="{{if eq .Tone "err"}}alert{{else}}status{{end}}">
+  {{if eq .Tone "ok"}}<svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.7 2.7L16 9.8"></path></svg>
+  {{else if eq .Tone "warn"}}<svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 7.8v.4"></path></svg>
+  {{else}}<svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.5 20h19z"></path><path d="M12 10v4.5M12 17.2v.3"></path></svg>{{end}}
+  <p class="banner-msg"><span class="sr-only">{{if eq .Tone "ok"}}Success:{{else if eq .Tone "warn"}}Note:{{else}}Error:{{end}} </span>{{.Msg}}</p>
+  {{if .Dismiss}}<button type="button" class="banner-x" aria-label="Dismiss message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>{{end}}
+</div>
+{{end}}
+
+{{/* Field. Data: dict with Label, ID, Name, and optionally Type, Placeholder,
+     Max, Accept, Autocomplete, Hint, Error, Value, Required, Autofocus, Mono,
+     Eye (password show/hide), Multiline. */}}
+{{define "app/field"}}
+<div class="field">
+  <label class="label" for="{{.ID}}">{{.Label}}{{if .Required}}<span class="req" aria-hidden="true">*</span>{{end}}</label>
+  {{if .Multiline}}
+  <textarea class="input" id="{{.ID}}" name="{{.Name}}" rows="4"{{with .Placeholder}} placeholder="{{.}}"{{end}}{{if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}></textarea>
+  {{else}}
+  <div class="input-wrap">
+    <input class="input{{if .Eye}} input-has-eye{{end}}{{if .Mono}} input-mono{{end}}" id="{{.ID}}" name="{{.Name}}" type="{{or .Type "text"}}"{{with .Placeholder}} placeholder="{{.}}"{{end}}{{with .Value}} value="{{.}}"{{end}}{{with .Max}} maxlength="{{.}}"{{end}}{{with .Accept}} accept="{{.}}"{{end}}{{with .Autocomplete}} autocomplete="{{.}}"{{end}}{{if .Required}} required{{end}}{{if .Autofocus}} autofocus{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if or .Error .Hint}} aria-describedby="{{if .Error}}{{.ID}}-err{{end}}{{if and .Error .Hint}} {{end}}{{if .Hint}}{{.ID}}-hint{{end}}"{{end}}>
+    {{if .Eye}}<button type="button" class="input-eye" aria-controls="{{.ID}}" aria-pressed="false" aria-label="Show password">
+      <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+      <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg>
+    </button>{{end}}
+  </div>
+  {{end}}
+  {{with .Error}}<p class="field-error" id="{{$.ID}}-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M15 9l-6 6M9 9l6 6"></path></svg>{{.}}</p>{{end}}
+  {{with .Hint}}<p class="hint" id="{{$.ID}}-hint">{{.}}</p>{{end}}
+</div>
+{{end}}
+
+{{/* ConfirmDialog. One per page; app.js fills it in for each delete form
+     (form[data-confirm="event|student"][data-target="name"]). */}}
+{{define "app/confirm"}}
+<dialog class="dlg" id="confirm-dialog" aria-labelledby="dlg-title" aria-describedby="dlg-text">
+  <div class="dlg-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></div>
+  <h2 class="dlg-title" id="dlg-title">Delete?</h2>
+  <p class="dlg-text" id="dlg-text"></p>
+  <div class="dlg-actions">
+    <button type="button" class="btn" data-confirm-cancel autofocus>Cancel</button>
+    <button type="button" class="btn btn-danger-solid" data-confirm-ok>Delete</button>
+  </div>
+</dialog>
+{{end}}

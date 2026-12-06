@@ -15,8 +15,17 @@ import (
 	"time"
 )
 
-func flash(w http.ResponseWriter, r *http.Request, msg string) {
-	http.Redirect(w, r, "/admin?msg="+url.QueryEscape(msg), http.StatusSeeOther)
+// flash redirects to the dashboard with a message; tone is "ok", "warn" or "err".
+func flashTone(w http.ResponseWriter, r *http.Request, tone, msg string) {
+	http.Redirect(w, r, "/admin?t="+tone+"&msg="+url.QueryEscape(msg), http.StatusSeeOther)
+}
+
+func flash(w http.ResponseWriter, r *http.Request, msg string)    { flashTone(w, r, "ok", msg) }
+func flashErr(w http.ResponseWriter, r *http.Request, msg string) { flashTone(w, r, "err", msg) }
+
+// flashEventErr is an error from the new-event form, which stays open.
+func flashEventErr(w http.ResponseWriter, r *http.Request, msg string) {
+	http.Redirect(w, r, "/admin?t=err&f=event&msg="+url.QueryEscape(msg), http.StatusSeeOther)
 }
 
 func pathID(r *http.Request) (int64, error) {
@@ -34,13 +43,26 @@ func (a *App) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, err)
 		return
 	}
+	stampsGiven := 0
+	for _, e := range events {
+		stampsGiven += e.AttendeeCount
+	}
+	tone := r.URL.Query().Get("t")
+	if tone != "warn" && tone != "err" {
+		tone = "ok"
+	}
 	a.render(w, r, "admin", map[string]any{
-		"Events":   events,
-		"Students": students,
-		"Msg":      r.URL.Query().Get("msg"),
-		"Designs":  stampDesigns,
-		"Reboot":   a.reboot != nil,
-		"BaseURL":  a.cfg.BaseURL,
+		"Events":      events,
+		"Students":    students,
+		"StampsGiven": stampsGiven,
+		"Today":       time.Now().Format("2006-01-02"),
+		"Msg":         r.URL.Query().Get("msg"),
+		"MsgTone":     tone,
+		"Designs":     stampDesigns,
+		"Reboot":      a.reboot != nil,
+		// Keep the new-event form open when there are no events yet or the
+		// last attempt to create one failed.
+		"FormOpen": len(events) == 0 || (tone == "err" && r.URL.Query().Get("f") == "event"),
 	})
 }
 
@@ -53,9 +75,9 @@ func (a *App) handleCreateStudent(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, ErrDuplicate):
-		flash(w, r, "A student with that student ID already exists.")
+		flashErr(w, r, "A student with that student ID already exists.")
 	case err != nil:
-		flash(w, r, "Could not add student: "+err.Error())
+		flashErr(w, r, "Could not add student: "+err.Error())
 	default:
 		a.syncRebootProfile(st)
 		flash(w, r, "Added "+st.Name+".")
@@ -115,7 +137,7 @@ func (a *App) importStudentsCSV(rd io.Reader) (ImportResult, error) {
 
 func (a *App) handleImportStudents(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(4 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
-		flash(w, r, "Upload too large or invalid.")
+		flashErr(w, r, "Upload too large or invalid.")
 		return
 	}
 	var rd io.Reader
@@ -125,12 +147,12 @@ func (a *App) handleImportStudents(w http.ResponseWriter, r *http.Request) {
 	} else if txt := strings.TrimSpace(r.FormValue("csv_text")); txt != "" {
 		rd = strings.NewReader(txt)
 	} else {
-		flash(w, r, "Choose a CSV file or paste CSV text.")
+		flashErr(w, r, "Choose a CSV file or paste CSV text.")
 		return
 	}
 	res, err := a.importStudentsCSV(rd)
 	if err != nil {
-		flash(w, r, fmt.Sprintf("Import stopped after %d added: %v", res.Added, err))
+		flashErr(w, r, fmt.Sprintf("Import stopped after %d added: %v", res.Added, err))
 		return
 	}
 	msg := fmt.Sprintf("Import done: %d added, %d already existed, %d invalid rows.", res.Added, res.Duplicates, res.Invalid)
@@ -146,7 +168,7 @@ func (a *App) handleImportStudents(w http.ResponseWriter, r *http.Request) {
 // handleSyncReboot refreshes every student's name, Reboot id and cohort.
 func (a *App) handleSyncReboot(w http.ResponseWriter, r *http.Request) {
 	if a.reboot == nil {
-		flash(w, r, "Reboot ID lookups aren't configured (set REBOOT_ID_API_KEY).")
+		flashTone(w, r, "warn", "Reboot ID lookups aren't configured (set REBOOT_ID_API_KEY).")
 		return
 	}
 	students, err := a.store.ListStudents()
@@ -157,6 +179,10 @@ func (a *App) handleSyncReboot(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	res, err := a.syncRebootProfiles(ctx, students)
+	if err != nil {
+		flashErr(w, r, syncMessage(res, err))
+		return
+	}
 	flash(w, r, syncMessage(res, err))
 }
 
@@ -232,7 +258,7 @@ func (a *App) handlePrint(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxSVGBytes+(64<<10))
 	if err := r.ParseMultipartForm(maxSVGBytes + (64 << 10)); err != nil {
-		flash(w, r, "Upload too large or invalid (badge must be under 1 MB).")
+		flashEventErr(w, r, "Upload too large or invalid (badge must be under 1 MB).")
 		return
 	}
 	in := EventInput{
@@ -244,7 +270,7 @@ func (a *App) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Stamp != "" {
 		if _, ok := stampDesign(in.Stamp); !ok {
-			flash(w, r, "Unknown stamp design.")
+			flashEventErr(w, r, "Unknown stamp design.")
 			return
 		}
 	}
@@ -254,20 +280,20 @@ func (a *App) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		defer f.Close()
 		svg, err = io.ReadAll(io.LimitReader(f, maxSVGBytes+1))
 		if err != nil {
-			flash(w, r, "Could not read badge file.")
+			flashEventErr(w, r, "Could not read badge file.")
 			return
 		}
 		if err := ValidateSVG(svg); err != nil {
-			flash(w, r, "Badge rejected: "+err.Error())
+			flashEventErr(w, r, "Badge rejected: "+err.Error())
 			return
 		}
 	} else if in.Stamp == "" {
-		flash(w, r, "Choose a stamp design or upload an SVG badge.")
+		flashEventErr(w, r, "Choose a stamp design or upload an SVG badge.")
 		return
 	}
 	ev, err := a.store.CreateEvent(in, svg)
 	if err != nil {
-		flash(w, r, "Could not create event: "+err.Error())
+		flashEventErr(w, r, "Could not create event: "+err.Error())
 		return
 	}
 	flash(w, r, "Created event "+ev.Name+".")
