@@ -14,7 +14,7 @@
       <dl class="id-fields">
         <dt>Name</dt><dd>{{$s.Name}}</dd>
         <dt>Username</dt><dd>{{$s.StudentCode}}</dd>
-        <dt>Passport No.</dt><dd>{{short $s.Token}}</dd>
+        <dt>Passport No.</dt><dd>{{passno $s.PassportNo}}</dd>
         <dt>Issued</dt><dd>{{date $s.CreatedAt}}</dd>
       </dl>
     {{else if eq .Kind "badge"}}

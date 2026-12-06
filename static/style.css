@@ -115,7 +115,7 @@ table { width: 100%; border-collapse: collapse; margin-top: 12px; }
 th, td { text-align: left; padding: 4px 8px; border-bottom: 2px dashed var(--paper-dark); }
 th { color: var(--muted); font-weight: normal; }
 @media (max-width: 600px) {
-  th:nth-child(2), td:nth-child(2) { display: none; }
+  th:nth-child(3), td:nth-child(3) { display: none; }
 }
 
 /* ---- scanner ---- */

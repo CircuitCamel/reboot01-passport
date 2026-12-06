@@ -145,9 +145,9 @@ func (a *App) handleExportStudents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="passports.csv"`)
 	cw := csv.NewWriter(w)
-	cw.Write([]string{"name", "student_code", "badges", "passport_url"})
+	cw.Write([]string{"passport_no", "name", "student_code", "badges", "passport_url"})
 	for _, s := range students {
-		cw.Write([]string{s.Name, s.StudentCode, strconv.Itoa(s.BadgeCount), a.passportURL(s.Token)})
+		cw.Write([]string{fmt.Sprintf("%05d", s.PassportNo), s.Name, s.StudentCode, strconv.Itoa(s.BadgeCount), a.passportURL(s.Token)})
 	}
 	cw.Flush()
 }

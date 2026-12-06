@@ -21,6 +21,7 @@ type Store struct {
 
 type Student struct {
 	ID          int64
+	PassportNo  int64
 	Token       string
 	Name        string
 	StudentCode string
@@ -116,7 +117,37 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	_, err = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS students_gitea_sub ON students(gitea_sub)`)
+	if _, err := s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS students_gitea_sub ON students(gitea_sub)`); err != nil {
+		return err
+	}
+
+	has, err = s.hasColumn("students", "passport_no")
+	if err != nil {
+		return err
+	}
+	if !has {
+		// Sequential passport number shown as #00000. Existing students are
+		// numbered from 0 in creation order and the counter continues after them.
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		stmts := []string{
+			`ALTER TABLE students ADD COLUMN passport_no INTEGER`,
+			`UPDATE students SET passport_no = (SELECT COUNT(*) FROM students s2 WHERE s2.id < students.id)`,
+			`INSERT OR REPLACE INTO settings(key, value) VALUES('next_passport_no', (SELECT COUNT(*) FROM students))`,
+		}
+		for _, q := range stmts {
+			if _, err := tx.Exec(q); err != nil {
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	_, err = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS students_passport_no ON students(passport_no)`)
 	return err
 }
 
@@ -176,22 +207,45 @@ func (s *Store) CreateStudent(name, code string) (*Student, error) {
 	if name == "" || code == "" {
 		return nil, errors.New("name and student code are required")
 	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	// Take the next passport number from a counter so numbers are never
+	// reused, even after a student is deleted.
+	var no int64
+	err = tx.QueryRow(`SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'next_passport_no'`).Scan(&no)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = tx.QueryRow(`SELECT COALESCE(MAX(passport_no) + 1, 0) FROM students`).Scan(&no)
+	}
+	if err != nil {
+		return nil, err
+	}
+
 	tok := newToken()
-	res, err := s.db.Exec(`INSERT INTO students(token, name, student_code) VALUES(?, ?, ?)`, tok, name, code)
+	res, err := tx.Exec(`INSERT INTO students(token, name, student_code, passport_no) VALUES(?, ?, ?, ?)`, tok, name, code, no)
 	if isUniqueErr(err) {
 		return nil, ErrDuplicate
 	}
 	if err != nil {
 		return nil, err
 	}
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO settings(key, value) VALUES('next_passport_no', ?)`, no+1); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	id, _ := res.LastInsertId()
-	return &Student{ID: id, Token: tok, Name: name, StudentCode: code, CreatedAt: time.Now()}, nil
+	return &Student{ID: id, PassportNo: no, Token: tok, Name: name, StudentCode: code, CreatedAt: time.Now()}, nil
 }
 
 func (s *Store) StudentByToken(tok string) (*Student, error) {
 	var st Student
-	err := s.db.QueryRow(`SELECT id, token, name, student_code, created_at FROM students WHERE token = ?`, tok).
-		Scan(&st.ID, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt)
+	err := s.db.QueryRow(`SELECT id, passport_no, token, name, student_code, created_at FROM students WHERE token = ?`, tok).
+		Scan(&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -211,10 +265,10 @@ func (s *Store) StudentForGitea(sub, username, name string) (*Student, error) {
 	if name == "" {
 		name = username
 	}
-	const cols = `id, token, name, student_code, created_at`
+	const cols = `id, passport_no, token, name, student_code, created_at`
 	scan := func(row *sql.Row) (*Student, error) {
 		var st Student
-		err := row.Scan(&st.ID, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt)
+		err := row.Scan(&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -246,7 +300,7 @@ func (s *Store) StudentForGitea(sub, username, name string) (*Student, error) {
 
 func (s *Store) ListStudents() ([]Student, error) {
 	rows, err := s.db.Query(`
-		SELECT s.id, s.token, s.name, s.student_code, s.created_at, COUNT(a.event_id)
+		SELECT s.id, s.passport_no, s.token, s.name, s.student_code, s.created_at, COUNT(a.event_id)
 		FROM students s LEFT JOIN attendance a ON a.student_id = s.id
 		GROUP BY s.id ORDER BY s.name COLLATE NOCASE`)
 	if err != nil {
@@ -256,7 +310,7 @@ func (s *Store) ListStudents() ([]Student, error) {
 	var out []Student
 	for rows.Next() {
 		var st Student
-		if err := rows.Scan(&st.ID, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt, &st.BadgeCount); err != nil {
+		if err := rows.Scan(&st.ID, &st.PassportNo, &st.Token, &st.Name, &st.StudentCode, &st.CreatedAt, &st.BadgeCount); err != nil {
 			return nil, err
 		}
 		out = append(out, st)

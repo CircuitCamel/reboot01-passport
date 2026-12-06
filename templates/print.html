@@ -9,7 +9,7 @@
   <div class="print-card">
     <img src="/p/{{.Token}}/qr.png" alt="QR code for {{.Name}}">
     <strong>{{.Name}}</strong>
-    <span>{{.StudentCode}}</span>
+    <span>{{passno .PassportNo}} · {{.StudentCode}}</span>
   </div>
   {{else}}
   <p>No students yet.</p>

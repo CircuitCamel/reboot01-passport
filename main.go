@@ -78,15 +78,10 @@ func NewApp(cfg Config, store *Store) (*App, error) {
 }
 
 var templateFuncs = template.FuncMap{
-	"pad2":  func(n int) string { return fmt.Sprintf("%02d", n) },
-	"upper": strings.ToUpper,
-	"short": func(s string) string {
-		if len(s) > 8 {
-			s = s[:8]
-		}
-		return strings.ToUpper(s)
-	},
-	"date": func(t time.Time) string { return t.Format("2006-01-02") },
+	"pad2":   func(n int) string { return fmt.Sprintf("%02d", n) },
+	"upper":  strings.ToUpper,
+	"passno": func(n int64) string { return fmt.Sprintf("#%05d", n) },
+	"date":   func(t time.Time) string { return t.Format("2006-01-02") },
 }
 
 func (a *App) loadTemplates() error {

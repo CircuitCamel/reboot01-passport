@@ -60,10 +60,11 @@
     </div>
     {{if .Students}}
     <table>
-      <thead><tr><th>Name</th><th>Username</th><th>Badges</th><th>Passport</th><th></th></tr></thead>
+      <thead><tr><th>No.</th><th>Name</th><th>Username</th><th>Badges</th><th>Passport</th><th></th></tr></thead>
       <tbody>
       {{range .Students}}
         <tr>
+          <td>{{passno .PassportNo}}</td>
           <td>{{.Name}}</td>
           <td>{{.StudentCode}}</td>
           <td>{{.BadgeCount}}</td>

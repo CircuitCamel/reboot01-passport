@@ -83,6 +83,64 @@ func TestStudentsAndAward(t *testing.T) {
 	}
 }
 
+func TestPassportNumbers(t *testing.T) {
+	s := testStore(t)
+	a, _ := s.CreateStudent("A", "a")
+	b, _ := s.CreateStudent("B", "b")
+	if a.PassportNo != 0 || b.PassportNo != 1 {
+		t.Fatalf("numbers = %d, %d; want 0, 1", a.PassportNo, b.PassportNo)
+	}
+	// A failed insert (duplicate) must not consume a number.
+	if _, err := s.CreateStudent("Dup", "a"); !errors.Is(err, ErrDuplicate) {
+		t.Fatal(err)
+	}
+	// Deleting the newest student must not free its number for reuse.
+	s.DeleteStudent(b.ID)
+	c, _ := s.CreateStudent("C", "c")
+	if c.PassportNo != 2 {
+		t.Fatalf("after delete got %d, want 2", c.PassportNo)
+	}
+	got, _ := s.StudentByToken(c.Token)
+	if got.PassportNo != 2 {
+		t.Fatalf("stored number = %d", got.PassportNo)
+	}
+	if f := templateFuncs["passno"].(func(int64) string); f(0) != "#00000" || f(42) != "#00042" {
+		t.Fatalf("passno format = %q, %q", f(0), f(42))
+	}
+}
+
+func TestPassportNumberBackfill(t *testing.T) {
+	path := t.TempDir() + "/old.db"
+	s, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"x", "y", "z"} {
+		s.CreateStudent(c, c)
+	}
+	// Simulate a database from before passport numbers existed.
+	if _, err := s.db.Exec(`DROP INDEX students_passport_no; ALTER TABLE students DROP COLUMN passport_no; DELETE FROM settings WHERE key = 'next_passport_no'`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s, err = OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sts, _ := s.ListStudents() // ordered by name: x, y, z
+	for i, st := range sts {
+		if st.PassportNo != int64(i) {
+			t.Fatalf("%s got #%d, want #%d", st.Name, st.PassportNo, i)
+		}
+	}
+	n, _ := s.CreateStudent("new", "new")
+	if n.PassportNo != 3 {
+		t.Fatalf("next number after backfill = %d, want 3", n.PassportNo)
+	}
+}
+
 func TestSettingIsStable(t *testing.T) {
 	s := testStore(t)
 	a, err := s.Setting("k", func() string { return "first" })
