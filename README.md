@@ -108,6 +108,61 @@ A ready config for `jawaz.circuitcamel.com` is in
 Changing `BASE_URL` changes the URL inside QR codes, so reprint any QR cards printed
 for a different address.
 
+## Wallet passes (Apple Wallet / Google Wallet)
+
+When configured, the passport shows **Add to Apple Wallet** and/or **Add to Google
+Wallet** under the book. The pass shows the student's name, passport number,
+username and issue date, plus the **same QR code** the scanner reads, so students can
+scan from their wallet at events. Each wallet is off until all of its settings are set;
+the startup log says which are enabled. Put credential files in `secrets/` (gitignored).
+
+The pass is a snapshot: it isn't updated when badges are earned (badges stay in the
+passport book), but the QR never changes, so the pass keeps working.
+
+### Apple Wallet
+
+Needs a paid [Apple Developer Program](https://developer.apple.com/programs/) membership.
+
+1. **Certificates, IDs & Profiles → Identifiers → + → Pass Type IDs**, e.g.
+   `pass.com.circuitcamel.jawaz`. That's `APPLE_PASS_TYPE_ID`.
+2. Make a key and signing request, then on the Pass Type ID choose **Create Certificate**
+   and upload the `.csr`:
+   ```sh
+   mkdir -p secrets
+   openssl req -new -newkey rsa:2048 -nodes -keyout secrets/pass-key.pem \
+     -out secrets/pass.csr -subj "/CN=jawaz pass"
+   ```
+3. Download the certificate (`pass.cer`) and convert it:
+   ```sh
+   openssl x509 -inform DER -in ~/Downloads/pass.cer -out secrets/pass-cert.pem
+   ```
+4. Download Apple's intermediate certificate
+   [AppleWWDRCAG4.cer](https://www.apple.com/certificateauthority/AppleWWDRCAG4.cer)
+   into `secrets/` (used as-is).
+5. Your **Team ID** is on the Membership page (`APPLE_TEAM_ID`).
+
+If you exported a `.p12` from Keychain instead, split it with
+`openssl pkcs12 -legacy -in pass.p12 -clcerts -nokeys -out secrets/pass-cert.pem` and
+`openssl pkcs12 -legacy -in pass.p12 -nocerts -nodes -out secrets/pass-key.pem`.
+The app refuses to start if the certificate wasn't issued by the WWDR file you gave it.
+
+### Google Wallet
+
+Free, but needs a Google Wallet issuer account and a Google Cloud service account.
+
+1. In the [Google Pay & Wallet Console](https://pay.google.com/business/console), open
+   **Google Wallet API** and copy your **Issuer ID** (`GOOGLE_WALLET_ISSUER_ID`).
+2. In [Google Cloud](https://console.cloud.google.com/): create a project, enable the
+   **Google Wallet API**, create a **service account**, and download a **JSON key** to
+   `secrets/google-wallet.json` (`GOOGLE_WALLET_KEY_FILE`).
+3. Back in the Wallet Console → **Users**, invite the service account's email address.
+4. Until Google approves your issuer for publishing (request it in the console), passes
+   only save for test accounts you've added there.
+
+`BASE_URL` must be the real `https://` address: Google checks the page origin and
+downloads the pass logo from `/wallet/logo.png`. Tapping the button sends the pass
+contents (name, username, passport number, QR code) to Google.
+
 ## Themes
 
 A button at the top right of every page switches between three themes:
@@ -153,6 +208,9 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 | `GET /login` → `GET /auth/callback` | public | Sign in with reboot01 (Gitea OAuth2) |
 | `GET /jawaz` | signed-in student | Their own passport book (else redirect to `/`) |
 | `GET /jawaz/qr.png` | signed-in student | Their QR code |
+| `GET /jawaz/wallet.pkpass` | signed-in student | Apple Wallet pass (when configured) |
+| `GET /jawaz/wallet/google` | signed-in student | Redirect to Save to Google Wallet (when configured) |
+| `GET /wallet/logo.png` | public | Pass logo image (Google fetches it) |
 | `POST /signout` | student | End the student session |
 | `GET /badge/{id}.svg` | public | Event badge |
 | `GET /admin` | admin | Events, students, import |
@@ -165,5 +223,6 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 ## Third-party assets
 
 - [VT323](https://fonts.google.com/specimen/VT323) font — SIL Open Font License (`static/fonts/OFL.txt`)
+- [smallstep/pkcs7](https://github.com/smallstep/pkcs7) — MIT, signs Apple Wallet passes
 - [IBM Plex Sans / Mono](https://github.com/IBM/plex) fonts — SIL Open Font License (`static/fonts/IBM-Plex-LICENSE.txt`)
 - [jsQR](https://github.com/cozmo/jsQR) 1.4.0 — Apache 2.0 (`static/vendor/jsQR-LICENSE.txt`), loaded only when the browser lacks `BarcodeDetector`

@@ -161,6 +161,13 @@ body.book-bg {
 .page.turn-prev { animation: turn-prev .18s var(--turn-ease) both; }
 @media (prefers-reduced-motion: reduce) { .page.turn-next, .page.turn-prev { animation: none; } }
 
+/* Add-to-wallet buttons */
+.wallet-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; width: min(100%, 440px); }
+.btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+.btn.ghost:hover { background: var(--surface); border-color: var(--accent); }
+[data-theme="pixel"] .wallet-row { gap: 6px; }
+[data-theme="pixel"] .btn.ghost { background: var(--surface); color: var(--text); border: 0; border-bottom: var(--px) solid var(--line); }
+
 .under-book {
   color: var(--under-book); margin: 8px 0 0;
   font: 400 .8rem var(--font-mono); letter-spacing: .03em;

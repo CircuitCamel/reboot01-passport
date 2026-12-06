@@ -119,10 +119,12 @@ func (a *App) handlePassport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex")
 	a.render(w, r, "passport", map[string]any{
-		"Student": st,
-		"Pages":   pages,
-		"Total":   len(pages),
-		"Badges":  len(stamps),
+		"Student":      st,
+		"Pages":        pages,
+		"Total":        len(pages),
+		"Badges":       len(stamps),
+		"AppleWallet":  a.apple != nil,
+		"GoogleWallet": a.google != nil,
 	})
 }
 

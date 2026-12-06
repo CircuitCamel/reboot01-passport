@@ -4,6 +4,7 @@ go 1.25.4
 
 require (
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+	github.com/smallstep/pkcs7 v0.2.3
 	modernc.org/sqlite v1.40.0
 )
 

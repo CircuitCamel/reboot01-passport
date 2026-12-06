@@ -16,3 +16,6 @@ data/
 # saved intra page used as the theme reference (may contain personal data)
 Intra.htm
 Intra_files/
+
+# wallet signing credentials
+secrets/

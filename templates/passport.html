@@ -43,6 +43,12 @@
     <svg class="arr-pixel" viewBox="0 0 11 9" shape-rendering="crispEdges" aria-hidden="true"><path d="M6 0h1v9H6zM7 1h1v7H7zM8 2h1v5H8zM0 3h10v3H0zM10 4h1v1h-1z"/></svg>
   </button>
 </main>
+{{if or .AppleWallet .GoogleWallet}}
+<div class="wallet-row">
+  {{if .AppleWallet}}<a class="btn ghost" href="/jawaz/wallet.pkpass">Add to Apple Wallet</a>{{end}}
+  {{if .GoogleWallet}}<a class="btn ghost" href="/jawaz/wallet/google">Add to Google Wallet</a>{{end}}
+</div>
+{{end}}
 <div class="under-book">
   <span>{{.Badges}} badge{{if ne .Badges 1}}s{{end}} collected · ← → to flip</span>
   <form method="post" action="/signout"><button class="link">Sign out</button></form>

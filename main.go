@@ -31,6 +31,16 @@ type Config struct {
 	GiteaURL          string
 	GiteaClientID     string
 	GiteaClientSecret string
+
+	// Phone wallet passes (each disabled when unset).
+	WalletOrg            string
+	ApplePassTypeID      string
+	AppleTeamID          string
+	ApplePassCert        string
+	ApplePassKey         string
+	AppleWWDRCert        string
+	GoogleWalletIssuerID string
+	GoogleWalletKeyFile  string
 }
 
 func (c Config) secureCookies() bool { return strings.HasPrefix(c.BaseURL, "https://") }
@@ -45,12 +55,28 @@ func loadConfig() (Config, error) {
 		GiteaURL:          strings.TrimRight(getenv("GITEA_URL", "https://learn.reboot01.com/git"), "/"),
 		GiteaClientID:     os.Getenv("GITEA_CLIENT_ID"),
 		GiteaClientSecret: os.Getenv("GITEA_CLIENT_SECRET"),
+
+		WalletOrg:            getenv("WALLET_ORG", "Student Council"),
+		ApplePassTypeID:      os.Getenv("APPLE_PASS_TYPE_ID"),
+		AppleTeamID:          os.Getenv("APPLE_TEAM_ID"),
+		ApplePassCert:        os.Getenv("APPLE_PASS_CERT"),
+		ApplePassKey:         os.Getenv("APPLE_PASS_KEY"),
+		AppleWWDRCert:        os.Getenv("APPLE_WWDR_CERT"),
+		GoogleWalletIssuerID: os.Getenv("GOOGLE_WALLET_ISSUER_ID"),
+		GoogleWalletKeyFile:  os.Getenv("GOOGLE_WALLET_KEY_FILE"),
 	}
 	c.BaseURL = strings.TrimRight(getenv("BASE_URL", "http://localhost:"+c.Port), "/")
 	if len(c.AdminPassword) < 6 {
 		return c, errors.New("ADMIN_PASSWORD must be set (at least 6 characters)")
 	}
 	return c, nil
+}
+
+func enabledWord(on bool) string {
+	if on {
+		return "enabled"
+	}
+	return "disabled"
 }
 
 func getenv(k, def string) string {
@@ -63,8 +89,10 @@ func getenv(k, def string) string {
 type App struct {
 	cfg        Config
 	store      *Store
-	sessionKey []byte // signs admin sessions
-	studentKey []byte // signs student sessions
+	sessionKey []byte        // signs admin sessions
+	studentKey []byte        // signs student sessions
+	apple      *appleSigner  // nil when Apple Wallet is not configured
+	google     *googleSigner // nil when Google Wallet is not configured
 	pages      map[string]*template.Template
 }
 
@@ -78,6 +106,12 @@ func NewApp(cfg Config, store *Store) (*App, error) {
 		store:      store,
 		sessionKey: sessionKey(secret, cfg.AdminPassword),
 		studentKey: studentKey(secret),
+	}
+	if a.apple, err = loadAppleSigner(cfg); err != nil {
+		return nil, err
+	}
+	if a.google, err = loadGoogleSigner(cfg); err != nil {
+		return nil, err
 	}
 	if err := a.loadTemplates(); err != nil {
 		return nil, err
@@ -153,6 +187,9 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("GET /{$}", a.handleHome)
 	mux.HandleFunc("GET /jawaz", a.handlePassport)
 	mux.HandleFunc("GET /jawaz/qr.png", a.handleMyQR)
+	mux.HandleFunc("GET /jawaz/wallet.pkpass", a.handleAppleWallet)
+	mux.HandleFunc("GET /jawaz/wallet/google", a.handleGoogleWallet)
+	mux.HandleFunc("GET /wallet/logo.png", a.handleWalletLogo)
 	mux.HandleFunc("GET /badge/{file}", a.handleBadge)
 	mux.HandleFunc("GET /login", a.handleGiteaLogin)
 	mux.HandleFunc("GET /auth/callback", a.handleGiteaCallback)
@@ -206,6 +243,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	log.Printf("Apple Wallet passes: %s", enabledWord(app.apple != nil))
+	log.Printf("Google Wallet passes: %s", enabledWord(app.google != nil))
 
 	srv := &http.Server{
 		Addr:              cfg.Host + ":" + cfg.Port,
