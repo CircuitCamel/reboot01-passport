@@ -326,6 +326,7 @@ func main() {
 	log.Printf("Apple Wallet passes: %s", enabledWord(app.apple != nil))
 	log.Printf("Google Wallet passes: %s", enabledWord(app.google != nil))
 	log.Printf("Reboot ID lookups: %s", enabledWord(app.reboot != nil))
+	go app.syncMissingRebootProfiles()
 
 	srv := &http.Server{
 		Addr:              cfg.Host + ":" + cfg.Port,

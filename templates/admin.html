@@ -125,8 +125,8 @@
     <div class="st-table">
       <div class="st-head" aria-hidden="true"><span>No.</span><span>Name</span><span>Username</span><span>Reboot ID</span><span>Cohort</span><span class="st-h-right">Stamps</span><span></span></div>
       {{range .Students}}
-      {{$name := .Name}}{{if or .FirstName .LastName}}{{$name = printf "%s %s" .FirstName .LastName}}{{end}}
-      <div class="st-row" data-search="{{lower $name}} {{lower .Name}} {{lower .StudentCode}}">
+      {{$name := .DisplayName}}
+      <div class="st-row" data-search="{{lower $name}} {{lower .Name}} {{lower .StudentCode}} {{.RebootID}}">
         <span class="st-cell st-no"><span class="st-lab">No.</span>{{passno .PassportNo}}</span>
         <span class="st-cell st-name"><span class="st-lab">Name</span>{{$name}}</span>
         <span class="st-cell st-user"><span class="st-lab">Username</span>{{.StudentCode}}</span>

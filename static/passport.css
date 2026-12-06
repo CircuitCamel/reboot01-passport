@@ -302,7 +302,7 @@ html:not(.js) .pp-nav { display: none; }
 .pp-id-title { font-size: 3.7cqw; font-weight: 700; letter-spacing: .18em; line-height: 1; }
 .pp-id-sub { font-size: max(9px, 2.4cqw); font-weight: 500; letter-spacing: .16em; line-height: 1; color: var(--pp-paper-muted); }
 .pp-id-ar { font-size: 3.7cqw; font-weight: 600; line-height: 1.1; }
-.pp-id-codes { display: flex; gap: 7cqw; flex-wrap: wrap; }
+.pp-id-codes { display: flex; gap: 2cqw 6cqw; flex-wrap: wrap; }
 .pp-id-grid { display: grid; grid-template-columns: 37cqw minmax(0, 1fr); gap: 5.5cqw; align-items: start; }
 .pp-photo-wrap { position: relative; }
 /* Check-in QR in the photo spot: square code on white, label strip below

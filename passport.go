@@ -152,9 +152,9 @@ func passportNumber(n int64) string { return fmt.Sprintf("R01-%06d", n) }
 
 func buildPassportView(st *Student, stamps []Stamp) PassportView {
 	// Names from the Reboot ID API when known, else guessed from the full name.
-	surname, given := splitName(st.Name)
+	surname, given := splitName(titleName(st.Name))
 	if st.FirstName != "" || st.LastName != "" {
-		surname, given = st.LastName, st.FirstName
+		surname, given = titleName(st.LastName), titleName(st.FirstName)
 	}
 	rebootID := notSet
 	if st.RebootID > 0 {

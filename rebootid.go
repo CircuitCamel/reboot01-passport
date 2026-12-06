@@ -169,7 +169,7 @@ func (a *App) syncRebootProfiles(ctx context.Context, students []Student) (SyncR
 			}
 			continue
 		}
-		if e := a.store.ApplyRebootProfile(st.ID, u.ID, u.FirstName, u.LastName, string(u.Cohort)); e != nil {
+		if e := a.store.ApplyRebootProfile(st.ID, u.ID, titleName(u.FirstName), titleName(u.LastName), string(u.Cohort)); e != nil {
 			return res, e
 		}
 		res.Updated++

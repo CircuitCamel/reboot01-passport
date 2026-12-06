@@ -187,7 +187,7 @@ func TestFullFlow(t *testing.T) {
 	}
 
 	// Static assets are embedded.
-	for _, p := range []string{"/static/passport.js", "/static/passport.css", "/static/brand/reboot01-logo.webp", "/static/fonts/space-grotesk-latin-700-normal.woff2", "/static/theme.js", "/static/fonts/ibm-plex-sans-latin-300-normal.woff2", "/static/scan.js", "/static/vendor/jsQR.js"} {
+	for _, p := range []string{"/static/passport.js", "/static/passport.css", "/static/brand/reboot01-logo.webp", "/static/fonts/space-grotesk-latin-700-normal.woff2", "/static/theme.js", "/static/app.css", "/static/app.js", "/static/scan.js", "/static/vendor/jsQR.js"} {
 		if rr := e.do(httptest.NewRequest("GET", p, nil), ""); rr.Code != 200 {
 			t.Errorf("%s: %d", p, rr.Code)
 		}
@@ -293,7 +293,7 @@ func TestParseToken(t *testing.T) {
 }
 
 func TestOnlyIntraThemes(t *testing.T) {
-	for _, f := range []string{"static/style.css", "static/passport.css", "static/theme.js", "templates/base.html"} {
+	for _, f := range []string{"static/app.css", "static/passport.css", "static/theme.js", "templates/base.html"} {
 		b, err := assets.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
@@ -302,8 +302,10 @@ func TestOnlyIntraThemes(t *testing.T) {
 			t.Errorf("%s still has the Pixel theme", f)
 		}
 	}
-	if _, err := assets.ReadFile("static/fonts/VT323-Regular.ttf"); err == nil {
-		t.Error("VT323 font is still bundled")
+	for _, old := range []string{"static/fonts/VT323-Regular.ttf", "static/style.css", "static/fonts/ibm-plex-sans-latin-400-normal.woff2"} {
+		if _, err := assets.ReadFile(old); err == nil {
+			t.Errorf("%s is still bundled", old)
+		}
 	}
 }
 

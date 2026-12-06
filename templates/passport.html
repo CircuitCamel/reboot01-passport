@@ -1,5 +1,7 @@
 {{define "title"}}Event passport · {{.P.ID.Login}}{{end}}
-{{define "head"}}<link rel="stylesheet" href="{{asset "/static/passport.css"}}"><meta name="robots" content="noindex">{{end}}
+{{define "styles"}}<link rel="stylesheet" href="{{asset "/static/app.css"}}"><link rel="stylesheet" href="{{asset "/static/passport.css"}}">{{end}}
+{{define "head"}}<meta name="robots" content="noindex">{{end}}
+{{define "toggleclass"}}toggle toggle-fixed{{end}}
 {{define "bodyclass"}}pp-body{{end}}
 {{define "body"}}
 {{$p := .P}}

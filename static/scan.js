@@ -1,12 +1,20 @@
-// Event scanner: reads passport QR codes from the camera and awards the badge.
+// Event scanner: reads passport QR codes from the camera (or a typed passport
+// number / username) and awards the event's stamp. UI from the Scanner design:
+// a result card (awarded / already stamped / error) and a session log.
 (() => {
   const root = document.getElementById('scanner');
   if (!root) return;
   const eventID = Number(root.dataset.event);
   const video = document.getElementById('video');
   const startBtn = document.getElementById('start');
+  const live = document.getElementById('cam-live');
+  const line = document.getElementById('cam-line');
   const result = document.getElementById('result');
+  const resultTitle = document.getElementById('result-title');
+  const resultSub = document.getElementById('result-sub');
+  const resultSr = document.getElementById('result-sr');
   const log = document.getElementById('log');
+  const logEmpty = document.getElementById('log-empty');
   const manual = document.getElementById('manual');
   const manualCode = document.getElementById('manual-code');
 
@@ -16,6 +24,13 @@
   let detector = null;
   let busy = false;
   let audio;
+
+  const ICONS = {
+    ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.7 2.7L16 9.8"></path></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5V13M12 16.2v.3"></path></svg>',
+    err: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M15 9l-6 6M9 9l6 6"></path></svg>',
+  };
+  const SR = { ok: 'Awarded:', warn: 'Already stamped:', err: 'Error:' };
 
   function beep(ok) {
     try {
@@ -30,14 +45,32 @@
     } catch (_) {}
   }
 
-  function show(kind, text) {
-    result.className = 'result ' + kind;
-    result.textContent = text;
+  // tone: ok | warn | err
+  function show(tone, title, sub) {
+    result.className = 'res res-' + tone;
+    // SVG elements have no .hidden property, so set the attribute itself.
+    result.querySelectorAll('.res-icon svg').forEach((s) => s.toggleAttribute('hidden', s.dataset.tone !== tone));
+    resultSr.textContent = SR[tone] + ' ';
+    resultTitle.textContent = title;
+    resultSub.textContent = sub || '';
+    resultSub.hidden = !sub;
+    result.hidden = false;
+
     const li = document.createElement('li');
-    li.className = kind;
-    li.textContent = new Date().toLocaleTimeString() + ' — ' + text;
+    li.className = 'log-' + tone;
+    const time = document.createElement('span');
+    time.className = 'log-time';
+    time.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const msg = document.createElement('span');
+    msg.textContent = title;
+    li.append(time);
+    li.insertAdjacentHTML('beforeend', ICONS[tone]);
+    li.append(msg);
     log.prepend(li);
-    if (navigator.vibrate) navigator.vibrate(kind === 'awarded' ? 80 : [60, 60, 60]);
+    logEmpty.hidden = true;
+
+    if (navigator.vibrate) navigator.vibrate(tone === 'ok' ? 80 : [60, 60, 60]);
+    beep(tone === 'ok');
   }
 
   async function submit(code) {
@@ -56,14 +89,17 @@
         location.href = '/admin/login?next=' + encodeURIComponent(location.pathname + location.search);
         return;
       }
-      const kind = data.status === 'awarded' ? 'awarded' : data.status === 'already' ? 'already' : 'error';
       const who = data.name ? data.name + ': ' : '';
-      show(kind, who + data.message);
-      beep(kind === 'awarded');
+      if (data.status === 'awarded') {
+        show('ok', who + data.message, data.badges + (data.badges === 1 ? ' stamp' : ' stamps') + ' in total');
+      } else if (data.status === 'already') {
+        show('warn', who + data.message);
+      } else {
+        show('err', who + data.message);
+      }
     } catch (_) {
-      show('error', 'Network error — try again.');
+      show('err', 'Network error — try again.');
       recent.delete(code);
-      beep(false);
     } finally {
       busy = false;
     }
@@ -121,13 +157,17 @@
         audio: false,
       });
       video.srcObject = stream;
+      video.hidden = false;
       await video.play();
       startBtn.hidden = true;
+      live.hidden = false;
+      line.hidden = false;
       loop();
     } catch (err) {
       startBtn.disabled = false;
+      video.hidden = true;
       const insecure = !window.isSecureContext ? ' Camera needs HTTPS (or localhost).' : '';
-      show('error', 'Could not start camera.' + insecure);
+      show('err', 'Could not start camera.' + insecure);
     }
   }
 
@@ -139,5 +179,6 @@
     recent.delete(code);
     submit(code);
     manualCode.value = '';
+    manualCode.focus();
   });
 })();

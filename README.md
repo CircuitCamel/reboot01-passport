@@ -183,16 +183,15 @@ Free, but needs a Google Wallet issuer account and a Google Cloud service accoun
 downloads the pass logo from `/wallet/logo.png`. Tapping the button sends the pass
 contents (name, username, passport number, QR code) to Google.
 
-## Themes
+## Themes and design
 
-A button at the top right of every page switches between **Dark** and **Light**,
-the reboot01 intra look (IBM Plex fonts, intra color palette).
-
-New visitors get Dark or Light to match their device setting; once someone presses
-the button, their choice is remembered in that browser. All colors are CSS variables
-in `static/style.css` (`:root[data-theme=…]` blocks), with passport-page ones in
-`static/passport.css`. The passport pages themselves keep the design's colors in
-every theme; the page around them follows the theme.
+Every page uses the Reboot01 Event Passport design: `static/app.css` (sign-in, council
+login, dashboard, scanner, print cards) and `static/passport.css` (the passport book),
+with the design's components as template partials in `templates/app/` and
+`templates/passport/`. A button at the top right of every page switches **Light** and
+**Dark**; new visitors get the one matching their device, and the choice is remembered
+in that browser (`static/theme.js`). Colors are CSS variables at the top of each
+stylesheet. The passport pages keep their own colors in both themes.
 
 ## The passport page (`/jawaz`)
 
@@ -220,10 +219,10 @@ The passport page was built from the "Reboot01 Event Passport" Claude Design can
 [`docs/design-spec-login-admin.md`](docs/design-spec-login-admin.md) was the brief for
 the sign-in pages and council admin, designed on the same canvas ("Sign-in & admin").
 
-Built from it so far: student sign-in (`/`), council login (`/admin/login`) and the
-council dashboard (`/admin`), using `static/app.css` (the design's shared stylesheet),
-`static/app.js` and the components in `templates/app/components.html` (AppHeader,
-Banner, Field, ConfirmDialog). The scanner and print pages still use the older look.
+Built from it: student sign-in (`/`), council login (`/admin/login`), the council
+dashboard (`/admin`), the scanner (`/admin/scan`) and the print cards (`/admin/print`),
+using `static/app.css` (the design's shared stylesheet), `static/app.js` and the
+components in `templates/app/components.html` (AppHeader, Banner, Field, ConfirmDialog).
 
 ## Stamp designs
 
@@ -286,5 +285,4 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 - [smallstep/pkcs7](https://github.com/smallstep/pkcs7) — MIT, signs Apple Wallet passes
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), [Noto Kufi Arabic](https://fonts.google.com/noto/specimen/Noto+Kufi+Arabic) — SIL Open Font License (`static/fonts/*-LICENSE.txt`), used by the passport page
 - Reboot01 logo and favicon (`static/brand/`) — Reboot01's own marks
-- [IBM Plex Sans / Mono](https://github.com/IBM/plex) fonts — SIL Open Font License (`static/fonts/IBM-Plex-LICENSE.txt`)
 - [jsQR](https://github.com/cozmo/jsQR) 1.4.0 — Apache 2.0 (`static/vendor/jsQR-LICENSE.txt`), loaded only when the browser lacks `BarcodeDetector`

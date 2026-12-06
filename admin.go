@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -320,7 +321,10 @@ func (a *App) handleScanPage(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, err)
 		return
 	}
-	data := map[string]any{"Events": events}
+	// Today's events first (the ones council members are most likely scanning for).
+	today := time.Now().Format("2006-01-02")
+	sort.SliceStable(events, func(i, j int) bool { return events[i].EventDate == today && events[j].EventDate != today })
+	data := map[string]any{"Events": events, "Today": today}
 	if idStr := r.URL.Query().Get("event"); idStr != "" {
 		id, _ := strconv.ParseInt(idStr, 10, 64)
 		ev, err := a.store.EventByID(id)
@@ -331,6 +335,34 @@ func (a *App) handleScanPage(w http.ResponseWriter, r *http.Request) {
 		data["Event"] = ev
 	}
 	a.render(w, r, "scan", data)
+}
+
+var (
+	errNotPassportCode = errors.New("not a passport code")
+	passportNoRe       = regexp.MustCompile(`(?i)^(?:#|r01-)?0*([0-9]{1,9})$`)
+	usernameRe         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$`)
+)
+
+// findScannedStudent resolves what the scanner read or an admin typed: a QR
+// code (token or old passport URL), a passport number (#00042, 00042,
+// R01-000042) or a reboot01 username.
+func (a *App) findScannedStudent(code string) (*Student, error) {
+	code = strings.TrimSpace(code)
+	if tok, ok := parseToken(code); ok {
+		return a.store.StudentByToken(tok)
+	}
+	if m := passportNoRe.FindStringSubmatch(code); m != nil {
+		n, _ := strconv.ParseInt(m[1], 10, 64)
+		st, err := a.store.StudentByPassportNo(n)
+		if !errors.Is(err, ErrNotFound) || strings.HasPrefix(code, "#") || strings.HasPrefix(strings.ToUpper(code), "R01-") {
+			return st, err
+		}
+		// all digits but no such passport: could still be a username
+	}
+	if usernameRe.MatchString(code) {
+		return a.store.StudentByCode(code)
+	}
+	return nil, errNotPassportCode
 }
 
 // Current QR codes hold just the token; older printed cards hold a /p/{token}
@@ -369,13 +401,11 @@ func (a *App) handleScanAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, scanResponse{Status: "bad_event", Message: "That event no longer exists."})
 		return
 	}
-	tok, ok := parseToken(req.Code)
-	if !ok {
+	st, err := a.findScannedStudent(req.Code)
+	if errors.Is(err, errNotPassportCode) {
 		writeJSON(w, http.StatusNotFound, scanResponse{Status: "unknown", Message: "Not a passport QR code."})
 		return
-	}
-	st, err := a.store.StudentByToken(tok)
-	if errors.Is(err, ErrNotFound) {
+	} else if errors.Is(err, ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, scanResponse{Status: "unknown", Message: "No passport found for this code."})
 		return
 	} else if err != nil {
@@ -388,7 +418,7 @@ func (a *App) handleScanAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stamps, _ := a.store.Stamps(st.ID)
-	resp := scanResponse{Name: st.Name, Badges: len(stamps)}
+	resp := scanResponse{Name: st.DisplayName(), Badges: len(stamps)}
 	if awarded {
 		resp.Status, resp.Message = "awarded", "Badge awarded for "+ev.Name+"!"
 	} else {

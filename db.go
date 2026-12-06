@@ -301,6 +301,16 @@ func (s *Store) StudentByID(id int64) (*Student, error) {
 	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students WHERE id = ?`, id))
 }
 
+// StudentByPassportNo finds a student by passport number (#00042 is 42).
+func (s *Store) StudentByPassportNo(no int64) (*Student, error) {
+	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students WHERE passport_no = ?`, no))
+}
+
+// StudentByCode finds a student by reboot01 username, ignoring case.
+func (s *Store) StudentByCode(code string) (*Student, error) {
+	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students WHERE student_code = ? COLLATE NOCASE`, strings.TrimSpace(code)))
+}
+
 func (s *Store) StudentByToken(tok string) (*Student, error) {
 	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students WHERE token = ?`, tok))
 }
