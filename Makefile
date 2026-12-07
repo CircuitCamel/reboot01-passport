@@ -10,7 +10,7 @@ run:
 	go run ./cmd/passport
 
 build:
-	go build -o passport ./cmd/passport
+	go build -o bin/passport ./cmd/passport
 
 test:
 	go test ./...
@@ -26,7 +26,7 @@ fmt:
 full:
 	git pull --rebase
 	$(MAKE) build
-	exec ./passport
+	exec ./bin/passport
 
 # Database migrations (internal/store/migrations, applied automatically when
 # the app starts). These use the sql-migrate command with dbconfig.yml.

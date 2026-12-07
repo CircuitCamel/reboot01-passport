@@ -5,9 +5,7 @@ data/
 *.db
 *.db-shm
 *.db-wal
-# build output
-/passport
-/reboot01-passport
+# build output (make build)
 /bin/
 .DS_Store
 

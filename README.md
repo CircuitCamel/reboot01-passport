@@ -281,7 +281,7 @@ Rows whose `student_code` already exists are skipped.
 
 ```sh
 make test    # go test ./...
-make build   # ./passport binary
+make build   # bin/passport
 make full    # git pull --rebase, rebuild, then run (stops if the pull fails)
 ```
 
