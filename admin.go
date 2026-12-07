@@ -44,10 +44,17 @@ func (a *App) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, err)
 		return
 	}
+	editions, err := a.store.ListEditions()
+	if err != nil {
+		a.serverError(w, err)
+		return
+	}
 	stampsGiven := 0
 	for _, e := range events {
 		stampsGiven += e.AttendeeCount
 	}
+	cur := editions[0]
+	expiry, _ := time.Parse(isoDate, cur.ExpiresOn)
 	tone := r.URL.Query().Get("t")
 	if tone != "warn" && tone != "err" {
 		tone = "ok"
@@ -60,7 +67,13 @@ func (a *App) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"Msg":         r.URL.Query().Get("msg"),
 		"MsgTone":     tone,
 		"Designs":     stampDesigns,
-		"Reboot":      a.reboot != nil,
+		"Edition":     cur,
+		"Earlier":     editions[1:],
+		"RenewsOn":    expiry.AddDate(0, 0, 1).Format(isoDate),
+		// Issuing early: the new passports run to the end of the year after
+		// the current ones expire.
+		"NextExpiry": endOfYear(laterOf(a.now(), expiry).AddDate(1, 0, 0)),
+		"Reboot":     a.reboot != nil,
 		// Keep the new-event form open when there are no events yet or the
 		// last attempt to create one failed.
 		"FormOpen": len(events) == 0 || (tone == "err" && r.URL.Query().Get("f") == "event"),
@@ -440,4 +453,49 @@ func (a *App) handleScanAPI(w http.ResponseWriter, r *http.Request) {
 		resp.Status, resp.Message = "already", "Already has the "+ev.Name+" badge."
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// ---- yearly passports ----
+
+// handleSetExpiry changes when the current passports expire (and so when new
+// ones are issued automatically: the day after).
+func (a *App) handleSetExpiry(w http.ResponseWriter, r *http.Request) {
+	if err := a.store.SetCurrentExpiry(r.FormValue("expires_on")); err != nil {
+		flashErr(w, r, "Could not change the expiry date: "+err.Error())
+		return
+	}
+	// Moving the date into the past renews straight away.
+	if ed, err := a.renewPassportsIfExpired(a.now()); err != nil {
+		flashErr(w, r, "Could not issue new passports: "+err.Error())
+		return
+	} else if ed != nil {
+		flash(w, r, fmt.Sprintf("Those passports have expired, so new ones were issued to %s, valid until %s.", plural(ed.Passports, "student", "students"), dmy(ed.ExpiresOn)))
+		return
+	}
+	flash(w, r, "Current passports now expire on "+dmy(r.FormValue("expires_on"))+".")
+}
+
+// handleIssuePassports issues new passports to every student now, instead of
+// waiting for the current ones to expire.
+func (a *App) handleIssuePassports(w http.ResponseWriter, r *http.Request) {
+	ed, err := a.store.IssuePassports(a.now().Format(isoDate), r.FormValue("expires_on"))
+	if err != nil {
+		flashErr(w, r, "Could not issue new passports: "+err.Error())
+		return
+	}
+	flash(w, r, fmt.Sprintf("Issued %s, valid until %s. The previous ones are on each student's shelf.", plural(ed.Passports, "new passport", "new passports"), dmy(ed.ExpiresOn)))
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+func laterOf(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }

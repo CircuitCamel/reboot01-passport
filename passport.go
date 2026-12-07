@@ -28,6 +28,10 @@ var stampDesigns = []StampDesign{
 	{"game-jam", "Game Jam", "Make a game against the clock", "GJ", "#6D28D9"},
 	{"tech-talk", "Tech Talk", "Talk and Q&A with guest speakers", "TT", "#1D4ED8"},
 	{"demo-day", "Demo Day", "Student project showcase", "DD", "#BE185D"},
+	{"national-day", "National Day", "Celebrating Bahrain's National Day", "ND", "#B91C1C"},
+	{"movie-night", "Movie Night", "Screening night with the cohort", "MN", "#1F2937"},
+	{"winter-gathering", "Winter Gathering", "Outdoor winter evening together", "WG", "#0369A1"},
+	{"ghabga", "Ghabga", "Ramadan night gathering", "GB", "#15803D"},
 }
 
 func stampDesign(key string) (StampDesign, bool) {
@@ -64,7 +68,10 @@ type IDView struct {
 	Surname, GivenNames, Login, Cohort string
 	RebootID                           string // internal Reboot id, "—" if unknown
 	Issued                             string // DD.MM.YYYY
+	Expires                            string // DD.MM.YYYY
 	PassportNo                         string // R01-000000
+	Year                               int    // the passport's year (when it expires)
+	Archived                           bool   // an earlier passport, on the shelf
 	MRZ1, MRZ2                         string
 }
 
@@ -86,9 +93,10 @@ type StampView struct {
 
 // PageView is one stamp page: a stamp, or empty (Stamp == nil).
 type PageView struct {
-	Number int
-	Label  string
-	Stamp  *StampView
+	Number   int
+	Label    string
+	Stamp    *StampView
+	Archived bool // empty pages of an expired passport stay unused
 }
 
 // SpreadView is what is shown at once: the cover, the inside cover + ID
@@ -104,6 +112,34 @@ type PassportView struct {
 	ID      IDView
 	Spreads []SpreadView
 	Stamps  []*StampView
+}
+
+// ShelfItem is an earlier passport on the student's shelf.
+type ShelfItem struct {
+	ID         int64
+	Year       int
+	PassportNo string
+	Issued     string // DD.MM.YYYY
+	Expired    string // DD.MM.YYYY
+	Stamps     int
+}
+
+func shelfItems(passports []Passport) []ShelfItem {
+	var out []ShelfItem
+	for _, p := range passports {
+		if p.Current {
+			continue
+		}
+		out = append(out, ShelfItem{
+			ID:         p.ID,
+			Year:       p.Year(),
+			PassportNo: passportNumber(p.No),
+			Issued:     p.IssuedAt.Format("02.01.2006"),
+			Expired:    dmy(p.ExpiresOn),
+			Stamps:     p.StampCount,
+		})
+	}
+	return out
 }
 
 const notSet = "—"
@@ -150,7 +186,7 @@ func splitName(full string) (surname, given string) {
 
 func passportNumber(n int64) string { return fmt.Sprintf("R01-%06d", n) }
 
-func buildPassportView(st *Student, stamps []Stamp) PassportView {
+func buildPassportView(st *Student, p *Passport, stamps []Stamp) PassportView {
 	// Names from the Reboot ID API when known, else guessed from the full name.
 	surname, given := splitName(titleName(st.Name))
 	if st.FirstName != "" || st.LastName != "" {
@@ -166,14 +202,17 @@ func buildPassportView(st *Student, stamps []Stamp) PassportView {
 		GivenNames: orDash(given),
 		Login:      st.StudentCode,
 		Cohort:     orDash(st.Cohort),
-		Issued:     st.CreatedAt.Format("02.01.2006"),
-		PassportNo: passportNumber(st.PassportNo),
+		Issued:     p.IssuedAt.Format("02.01.2006"),
+		Expires:    dmy(p.ExpiresOn),
+		PassportNo: passportNumber(p.No),
+		Year:       p.Year(),
+		Archived:   !p.Current,
 	}}
-	v.ID.MRZ1, v.ID.MRZ2 = mrzLines(surname, given, st.PassportNo, st.StudentCode)
+	v.ID.MRZ1, v.ID.MRZ2 = mrzLines(surname, given, p.No, st.StudentCode, p.ExpiresOn)
 
 	// Stamp pages start at p. 02, one per event in the order earned. Pad with
 	// empty pages so the last spread is full and there is always at least one
-	// free page for the next stamp.
+	// free page for the next stamp (an expired passport only fills the spread).
 	pages := make([]*PageView, 0, len(stamps)+2)
 	for i, s := range stamps {
 		n := i + 2
@@ -205,10 +244,12 @@ func buildPassportView(st *Student, stamps []Stamp) PassportView {
 	empties := 2
 	if len(stamps)%2 == 1 {
 		empties = 1
+	} else if !p.Current && len(stamps) > 0 {
+		empties = 0
 	}
 	for i := 0; i < empties; i++ {
 		n := len(pages) + 2
-		pages = append(pages, &PageView{Number: n, Label: fmt.Sprintf("%02d", n)})
+		pages = append(pages, &PageView{Number: n, Label: fmt.Sprintf("%02d", n), Archived: !p.Current})
 	}
 
 	v.Spreads = []SpreadView{
@@ -292,7 +333,7 @@ func mrzCheck(s string) string {
 	return fmt.Sprint(sum % 10)
 }
 
-func mrzLines(surname, given string, passportNo int64, login string) (string, string) {
+func mrzLines(surname, given string, passportNo int64, login, expiresOn string) (string, string) {
 	names := mrzText(surname, 39)
 	if given != "" {
 		names = mrzPad(strings.TrimRight(mrzText(surname, 39), "<")+"<<"+strings.TrimRight(mrzText(given, 39), "<"), 39)
@@ -300,7 +341,10 @@ func mrzLines(surname, given string, passportNo int64, login string) (string, st
 	line1 := "PE" + "BHR" + names
 
 	doc := fmt.Sprintf("R01%06d", passportNo%1000000)
-	dob, expiry := "<<<<<<", "<<<<<<" // not recorded
+	dob, expiry := "<<<<<<", "<<<<<<" // date of birth is not recorded
+	if t, err := time.Parse(isoDate, expiresOn); err == nil {
+		expiry = t.Format("060102")
+	}
 	personal := mrzText(login, 14)
 	body := doc + mrzCheck(doc) + "BHR" + dob + mrzCheck(dob) + "<" + expiry + mrzCheck(expiry) + personal + mrzCheck(personal)
 	composite := doc + mrzCheck(doc) + dob + mrzCheck(dob) + expiry + mrzCheck(expiry) + personal + mrzCheck(personal)

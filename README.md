@@ -204,14 +204,36 @@ Everything on it comes from data, not markup:
 | Where | Shows | From |
 |---|---|---|
 | ID page | Surname, given names | the student's name (last word is the surname, with particles like *Al*, *bin*, *van* kept with it) |
-| ID page | Login, cohort, date of issue | `student_code`, `cohort`, when the passport was created |
-| ID page | Passport no. `R01-000000` and the machine-readable lines | the passport number (same number as `#00000` in admin) |
+| ID page | Login, cohort, date of issue, date of expiry | `student_code`, `cohort`, when this passport was issued, when this year's passports expire |
+| ID page | Passport no. `R01-000000` and the machine-readable lines (with the expiry date) | this passport's number (same number as `#00000` in admin) |
 | Stamp pages | One page per event attended, in the order earned | attendance |
 | Stamp pages | Stamp, name, tagline, date (DD.MM.YYYY), venue, stamp no. | the event |
 | Stamp pages | "Verified by" | the admin who scanned the student in, recorded with the stamp. With the single shared council login this is always **Event Organisers** (`defaultVerifier` / `adminName` in `auth.go`, the place to change when admin accounts are added) |
 
 Empty pages fill out the last spread, so there is always room for the next stamp.
 The ID page shows the check-in QR students show at events; tapping it opens a large version.
+
+## Yearly passports
+
+Each student holds one passport per year. Stamps go into the passport that is current
+when the student is scanned, and each event can still be stamped only once.
+
+- The first passports expire on **31.12.2027**.
+- On **1 January** after the current passports expire, every student gets a new, empty
+  passport (with a new passport number) valid until 31 December of that year. The
+  server checks at startup and every 10 minutes, using the server's local time
+  (set `TZ=Asia/Bahrain` if the machine runs in UTC).
+- Old passports move to the student's **passport shelf** under their current passport
+  (`/jawaz/shelf/{id}`). There they can still open the old passport and see every stamp
+  in it, marked as expired.
+- The student's QR code and sign-in don't change. Scanning an old passport number still
+  finds the student and stamps their current passport.
+- On the council dashboard, **Passports** shows this year's passports. You can change
+  when they expire (new ones are issued the day after) or **Issue new passports** early
+  with a chosen expiry date (it asks to confirm first).
+
+Code: `passports.go` (editions, passports, renewal), `templates/passport/*`, the
+Passports panel in `templates/admin.html`.
 
 Templates: `templates/passport.html` (page), `templates/passport/` (cover, inside
 cover, ID page, stamp page, shared line art), `passport.go` (builds the page data),
@@ -233,7 +255,7 @@ components in `templates/app/components.html` (AppHeader, Banner, Field, Confirm
 Each built-in stamp is its own component in `templates/stamps/<key>.html`: a full-size
 SVG (`stamp/<key>`, given the event date) and a small icon for the stamp list
 (`stamp-icon/<key>`). Built in: `piscine-go`, `hackathon`, `piscine-js`, `game-jam`,
-`tech-talk`, `demo-day`. To add one, create a new file with both defines and add a line
+`tech-talk`, `demo-day`, `national-day`, `movie-night`, `winter-gathering`, `ghabga`. To add one, create a new file with both defines and add a line
 to `stampDesigns` in `passport.go` (key, name, default tagline, two-letter code, ink
 color). The app refuses to start if a listed design has no template.
 
@@ -271,6 +293,7 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 |---|---|---|
 | `GET /login` → `GET /auth/callback` | public | Sign in with reboot01 (Gitea OAuth2) |
 | `GET /jawaz` | signed-in student | Their own passport book (else redirect to `/`) |
+| `GET /jawaz/shelf/{id}` | signed-in student | One of their earlier (expired) passports |
 | `GET /jawaz/qr.png` | signed-in student | Their QR code |
 | `GET /jawaz/wallet.pkpass` | signed-in student | Apple Wallet pass (when configured) |
 | `GET /jawaz/wallet/google` | signed-in student | Redirect to Save to Google Wallet (when configured) |
@@ -278,6 +301,8 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 | `POST /signout` | student | End the student session |
 | `GET /badge/{id}.svg` | public | Event badge |
 | `GET /admin` | admin | Events, students, import |
+| `POST /admin/passports/expiry` | admin | Change when the current passports expire |
+| `POST /admin/passports/issue` | admin | Issue new passports to every student now |
 | `GET /admin/scan?event={id}` | admin | Camera scanner |
 | `POST /admin/api/scan` | admin | `{"event_id":1,"code":"<url or token>"}` → `{"status":"awarded"\|"already"\|"unknown"\|"bad_event", ...}` |
 | `GET /admin/students.csv` | admin | Export passport numbers, names, usernames, badge counts |

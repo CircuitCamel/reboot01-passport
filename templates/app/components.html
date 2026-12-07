@@ -69,7 +69,10 @@
      (form[data-confirm="event|student"][data-target="name"]). */}}
 {{define "app/confirm"}}
 <dialog class="dlg" id="confirm-dialog" aria-labelledby="dlg-title" aria-describedby="dlg-text">
-  <div class="dlg-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></div>
+  <div class="dlg-icon">
+    <svg data-dlg-icon="delete" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>
+    <svg data-dlg-icon="issue" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"></rect><circle cx="12" cy="10" r="3"></circle><path d="M9 16h6"></path></svg>
+  </div>
   <h2 class="dlg-title" id="dlg-title">Delete?</h2>
   <p class="dlg-text" id="dlg-text"></p>
   <div class="dlg-actions">

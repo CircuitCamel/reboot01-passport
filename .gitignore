@@ -7,6 +7,7 @@ data/
 *.db-wal
 # build output
 /passport
+/reboot01-passport
 /bin/
 .DS_Store
 

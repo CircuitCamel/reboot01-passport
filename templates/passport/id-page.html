@@ -28,10 +28,17 @@
 
       <div class="pp-id-grid">
         <div class="pp-photo-wrap">
+          {{if .Archived}}
+          <div class="pp-qr-frame pp-qr-expired">
+            <span class="pp-qr-expired-box"><span>{{.Year}}</span><span>Expired</span></span>
+            <span class="pp-qr-label">EXPIRED {{.Expires}}</span>
+          </div>
+          {{else}}
           <a class="pp-qr-frame" href="/jawaz/qr.png" data-qr-open aria-label="Check-in QR code (tap to enlarge)">
             <img src="/jawaz/qr.png" alt="Your check-in QR code" class="pp-id-qr" width="512" height="512">
             <span class="pp-qr-label">CHECK-IN QR</span>
           </a>
+          {{end}}
           <div class="pp-seal" aria-hidden="true"><img src="/static/brand/reboot01-mark.webp" alt=""></div>
         </div>
 
@@ -42,7 +49,7 @@
           <div class="pp-field"><dt class="pp-label">Cohort</dt><dd class="pp-val">{{.Cohort}}</dd></div>
           <div class="pp-id-dates">
             <div class="pp-field"><dt class="pp-label">Date of issue</dt><dd class="pp-val-date">{{.Issued}}</dd></div>
-            <div class="pp-field"><dt class="pp-label">Valid until</dt><dd class="pp-val-sm">Graduation</dd></div>
+            <div class="pp-field"><dt class="pp-label">{{if .Archived}}Expired{{else}}Date of expiry{{end}}</dt><dd class="pp-val-date">{{.Expires}}</dd></div>
           </div>
         </dl>
       </div>
@@ -58,6 +65,7 @@
       </div>
     </div>
 
+    {{if .Archived}}<span class="pp-void pp-void-id" aria-hidden="true">EXPIRED</span>{{end}}
     <div class="pp-mrz" role="img" aria-label="Machine readable zone">
       <div>{{.MRZ1}}</div>
       <div>{{.MRZ2}}</div>

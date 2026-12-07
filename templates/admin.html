@@ -21,6 +21,42 @@
     <div class="card stat"><span class="label">Stamps given</span><span class="stat-n">{{.StampsGiven}}</span></div>
   </div>
 
+  {{/* ---------- Passports (one per student per year) ---------- */}}
+  <section class="sec" aria-labelledby="passports-h">
+    <div class="sec-head">
+      <h2 class="h2" id="passports-h">Passports <span class="count">({{.Edition.Year}})</span></h2>
+    </div>
+    <div class="card card-pad stack gap-18">
+      <div class="pp-year">
+        <div class="pp-year-facts">
+          <div class="stack gap-8"><span class="label">Issued</span><span class="mono">{{dmy .Edition.IssuedOn}}</span></div>
+          <div class="stack gap-8"><span class="label">Expires</span><span class="mono">{{dmy .Edition.ExpiresOn}}</span></div>
+          <div class="stack gap-8"><span class="label">Passports</span><span class="mono">{{.Edition.Passports}}</span></div>
+          <div class="stack gap-8"><span class="label">Stamps this year</span><span class="mono">{{.Edition.Stamps}}</span></div>
+        </div>
+        <p class="hint">On <strong>{{dmy .RenewsOn}}</strong> every student is issued a new, empty passport automatically. The current ones move to each student's passport shelf, where they can still open them and see their stamps.</p>
+      </div>
+      <div class="form-grid">
+        <form class="stack gap-10" method="post" action="/admin/passports/expiry">
+          {{template "app/field" (dict "Label" "Current passports expire on" "ID" "pp-expiry" "Name" "expires_on" "Type" "date" "Value" .Edition.ExpiresOn "Required" true "Hint" "New passports are issued the day after.")}}
+          <div class="row"><button type="submit" class="btn">Save expiry date</button></div>
+        </form>
+        <form class="stack gap-10" method="post" action="/admin/passports/issue" data-confirm="issue">
+          {{template "app/field" (dict "Label" "Issue new passports now, valid until" "ID" "pp-issue" "Name" "expires_on" "Type" "date" "Value" .NextExpiry "Required" true "Hint" "Only needed to renew early. Every student gets a new passport today.")}}
+          <div class="row"><button type="submit" class="btn btn-primary">Issue new passports</button></div>
+        </form>
+      </div>
+      {{if .Earlier}}
+      <div class="stack gap-8">
+        <h3 class="h3">Earlier years</h3>
+        <ul class="pp-years">
+          {{range .Earlier}}<li><span class="mono">{{.Year}}</span><span>{{dmy .IssuedOn}} – {{dmy .ExpiresOn}}</span><span>{{.Passports}} {{if eq .Passports 1}}passport{{else}}passports{{end}}</span><span>{{.Stamps}} {{if eq .Stamps 1}}stamp{{else}}stamps{{end}}</span></li>{{end}}
+        </ul>
+      </div>
+      {{end}}
+    </div>
+  </section>
+
   {{/* ---------- Events ---------- */}}
   <section class="sec" aria-labelledby="events-h">
     <div class="sec-head">

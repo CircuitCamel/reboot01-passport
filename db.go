@@ -188,8 +188,10 @@ func (s *Store) migrate() error {
 	}
 	// Stamps from before verifiers were recorded were all given by the
 	// shared council login.
-	_, err = s.db.Exec(`UPDATE attendance SET verified_by = ? WHERE verified_by = ''`, defaultVerifier)
-	return err
+	if _, err := s.db.Exec(`UPDATE attendance SET verified_by = ? WHERE verified_by = ''`, defaultVerifier); err != nil {
+		return err
+	}
+	return s.migratePassports()
 }
 
 func (s *Store) hasColumn(table, col string) (bool, error) {
@@ -254,32 +256,27 @@ func (s *Store) CreateStudent(name, code string) (*Student, error) {
 	}
 	defer tx.Rollback()
 
-	// Take the next passport number from a counter so numbers are never
-	// reused, even after a student is deleted.
-	var no int64
-	err = tx.QueryRow(`SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'next_passport_no'`).Scan(&no)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRow(`SELECT COALESCE(MAX(passport_no) + 1, 0) FROM students`).Scan(&no)
-	}
-	if err != nil {
-		return nil, err
-	}
-
 	tok := newToken()
-	res, err := tx.Exec(`INSERT INTO students(token, name, student_code, passport_no) VALUES(?, ?, ?, ?)`, tok, name, code, no)
+	res, err := tx.Exec(`INSERT INTO students(token, name, student_code) VALUES(?, ?, ?)`, tok, name, code)
 	if isUniqueErr(err) {
 		return nil, ErrDuplicate
 	}
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(`INSERT OR REPLACE INTO settings(key, value) VALUES('next_passport_no', ?)`, no+1); err != nil {
+	id, _ := res.LastInsertId()
+	// New students get a passport in the current edition straight away.
+	edition, err := currentEditionID(tx)
+	if err != nil {
+		return nil, err
+	}
+	no, err := issuePassport(tx, id, edition)
+	if err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	id, _ := res.LastInsertId()
 	return &Student{ID: id, PassportNo: no, Token: tok, Name: name, StudentCode: code, CreatedAt: time.Now()}, nil
 }
 
@@ -301,9 +298,11 @@ func (s *Store) StudentByID(id int64) (*Student, error) {
 	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students WHERE id = ?`, id))
 }
 
-// StudentByPassportNo finds a student by passport number (#00042 is 42).
+// StudentByPassportNo finds a student by passport number (#00042 is 42),
+// including the numbers of their earlier passports.
 func (s *Store) StudentByPassportNo(no int64) (*Student, error) {
-	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students WHERE passport_no = ?`, no))
+	return scanStudent(s.db.QueryRow(`SELECT `+studentCols+` FROM students
+		WHERE passport_no = ? OR id = (SELECT student_id FROM passports WHERE passport_no = ?)`, no, no))
 }
 
 // StudentByCode finds a student by reboot01 username, ignoring case.
@@ -492,11 +491,15 @@ func (s *Store) DeleteEvent(id int64) error {
 
 // ---- attendance ----
 
-// Award gives the event's stamp to the student, recording which admin
-// verified it. It returns false if the student already had it (scanning
-// twice is harmless and keeps the original verifier).
+// Award stamps the event into the student's current passport, recording
+// which admin verified it. It returns false if the student already had it
+// (scanning twice is harmless and keeps the original verifier).
 func (s *Store) Award(studentID, eventID int64, verifiedBy string) (bool, error) {
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO attendance(student_id, event_id, verified_by) VALUES(?, ?, ?)`, studentID, eventID, verifiedBy)
+	p, err := s.CurrentPassport(studentID)
+	if err != nil {
+		return false, err
+	}
+	res, err := s.db.Exec(`INSERT OR IGNORE INTO attendance(student_id, event_id, verified_by, passport_id) VALUES(?, ?, ?, ?)`, studentID, eventID, verifiedBy, p.ID)
 	if err != nil {
 		return false, err
 	}
@@ -504,13 +507,23 @@ func (s *Store) Award(studentID, eventID int64, verifiedBy string) (bool, error)
 	return n == 1, nil
 }
 
-// Stamps returns the student's stamps in the order they were earned.
+// Stamps returns all of the student's stamps, in every passport, in the
+// order they were earned.
 func (s *Store) Stamps(studentID int64) ([]Stamp, error) {
+	return s.stamps(`a.student_id = ?`, studentID)
+}
+
+// PassportStamps returns the stamps in one passport, in the order earned.
+func (s *Store) PassportStamps(passportID int64) ([]Stamp, error) {
+	return s.stamps(`a.passport_id = ?`, passportID)
+}
+
+func (s *Store) stamps(where string, arg int64) ([]Stamp, error) {
 	rows, err := s.db.Query(`
 		SELECT `+eventCols+`, a.scanned_at, a.verified_by
 		FROM attendance a JOIN events e ON e.id = a.event_id
-		WHERE a.student_id = ?
-		ORDER BY a.scanned_at, e.id`, studentID)
+		WHERE `+where+`
+		ORDER BY a.scanned_at, e.id`, arg)
 	if err != nil {
 		return nil, err
 	}

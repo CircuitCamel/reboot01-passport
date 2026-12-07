@@ -126,6 +126,7 @@ type App struct {
 	reboot     *RebootIDClient // nil when the Reboot ID API is not configured
 	pages      map[string]*template.Template
 	stamps     *template.Template // built-in stamp designs
+	now        func() time.Time   // the clock (tests set it)
 	// assetVersion is a hash of the embedded static files, added to CSS/JS
 	// URLs so browsers fetch new copies after an update.
 	assetVersion string
@@ -141,6 +142,7 @@ func NewApp(cfg Config, store *Store) (*App, error) {
 		store:      store,
 		sessionKey: sessionKey(secret, cfg.AdminPassword),
 		studentKey: studentKey(secret),
+		now:        time.Now,
 	}
 	if a.apple, err = loadAppleSigner(cfg); err != nil {
 		return nil, err
@@ -265,6 +267,7 @@ func (a *App) Routes() http.Handler {
 	// Public
 	mux.HandleFunc("GET /{$}", a.handleHome)
 	mux.HandleFunc("GET /jawaz", a.handlePassport)
+	mux.HandleFunc("GET /jawaz/shelf/{id}", a.handleShelfPassport)
 	mux.HandleFunc("GET /jawaz/qr.png", a.handleMyQR)
 	mux.HandleFunc("GET /jawaz/wallet.pkpass", a.handleAppleWallet)
 	mux.HandleFunc("GET /jawaz/wallet/google", a.handleGoogleWallet)
@@ -286,6 +289,8 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("GET /admin/students/{id}/qr.png", a.requireAdmin(a.handleStudentQR))
 	mux.HandleFunc("GET /admin/students.csv", a.requireAdmin(a.handleExportStudents))
 	mux.HandleFunc("GET /admin/print", a.requireAdmin(a.handlePrint))
+	mux.HandleFunc("POST /admin/passports/expiry", a.requireAdmin(a.handleSetExpiry))
+	mux.HandleFunc("POST /admin/passports/issue", a.requireAdmin(a.handleIssuePassports))
 	mux.HandleFunc("POST /admin/events", a.requireAdmin(a.handleCreateEvent))
 	mux.HandleFunc("POST /admin/events/{id}/delete", a.requireAdmin(a.handleDeleteEvent))
 	mux.HandleFunc("GET /admin/scan", a.requireAdmin(a.handleScanPage))
@@ -329,6 +334,7 @@ func main() {
 	stopSync := make(chan struct{})
 	defer close(stopSync)
 	go app.keepRebootProfilesFilled(stopSync)
+	go app.keepPassportsCurrent(stopSync)
 
 	srv := &http.Server{
 		Addr:              cfg.Host + ":" + cfg.Port,

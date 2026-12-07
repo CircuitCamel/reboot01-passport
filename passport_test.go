@@ -18,6 +18,7 @@ func mkStamps(kinds ...string) []Stamp {
 
 func TestPassportSpreads(t *testing.T) {
 	st := &Student{Name: "Ada King Lovelace", StudentCode: "ada", PassportNo: 7, CreatedAt: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)}
+	pp := &Passport{No: 7, IssuedAt: st.CreatedAt, ExpiresOn: "2027-12-31", Current: true}
 	labels := func(v PassportView) string {
 		var l []string
 		for _, s := range v.Spreads {
@@ -39,7 +40,7 @@ func TestPassportSpreads(t *testing.T) {
 		for i := 0; i < c.stamps; i++ {
 			kinds = append(kinds, stampDesigns[i%len(stampDesigns)].Key)
 		}
-		v := buildPassportView(st, mkStamps(kinds...))
+		v := buildPassportView(st, pp, mkStamps(kinds...))
 		if got := labels(v); got != c.want {
 			t.Errorf("%d stamps: %s, want %s", c.stamps, got, c.want)
 		}
@@ -54,7 +55,7 @@ func TestPassportSpreads(t *testing.T) {
 	}
 
 	// Six stamps, as in the design: p. 02 … p. 07, then two empty pages.
-	v := buildPassportView(st, mkStamps("piscine-go", "hackathon", "piscine-js", "game-jam", "tech-talk", "demo-day"))
+	v := buildPassportView(st, pp, mkStamps("piscine-go", "hackathon", "piscine-js", "game-jam", "tech-talk", "demo-day"))
 	hk := v.Stamps[1]
 	if hk.Page != 3 || hk.PageLabel != "03" || hk.Spread != 2 || hk.Serial != "R01-HK-0003" || hk.Ink != "#C2410C" || hk.Date != "05.12.2026" {
 		t.Fatalf("hackathon stamp: %+v", hk)
@@ -68,13 +69,14 @@ func TestPassportSpreads(t *testing.T) {
 
 	id := v.ID
 	if id.Surname != "Lovelace" || id.GivenNames != "Ada King" || id.Login != "ada" || id.Cohort != notSet ||
-		id.Issued != "01.09.2026" || id.PassportNo != "R01-000007" {
+		id.Issued != "01.09.2026" || id.Expires != "31.12.2027" || id.Year != 2027 || id.Archived || id.PassportNo != "R01-000007" {
 		t.Fatalf("id page: %+v", id)
 	}
 	if len(id.MRZ1) != 44 || len(id.MRZ2) != 44 {
 		t.Fatalf("MRZ lines must be 44 chars: %q %q", id.MRZ1, id.MRZ2)
 	}
-	if !strings.HasPrefix(id.MRZ1, "PEBHRLOVELACE<<ADA<KING<") || !strings.HasPrefix(id.MRZ2, "R01000007") {
+	// The expiry date is in the MRZ as YYMMDD, after the empty date of birth.
+	if !strings.HasPrefix(id.MRZ1, "PEBHRLOVELACE<<ADA<KING<") || !strings.HasPrefix(id.MRZ2, "R01000007") || id.MRZ2[21:27] != "271231" {
 		t.Fatalf("MRZ: %q / %q", id.MRZ1, id.MRZ2)
 	}
 }
@@ -107,7 +109,7 @@ func TestSplitNameAndInitials(t *testing.T) {
 		t.Error("initials")
 	}
 	// Uploaded-SVG events get initials in their stamp number.
-	v := buildPassportView(&Student{Name: "A B"}, []Stamp{{Event: Event{ID: 1, Name: "Robotics night", EventDate: "2026-01-02"}}})
+	v := buildPassportView(&Student{Name: "A B"}, &Passport{Current: true}, []Stamp{{Event: Event{ID: 1, Name: "Robotics night", EventDate: "2026-01-02"}}})
 	if s := v.Stamps[0]; s.Kind != "" || s.Serial != "R01-RN-0002" {
 		t.Fatalf("uploaded stamp: %+v", s)
 	}

@@ -41,7 +41,7 @@
     });
   });
 
-  // Confirm before deleting.
+  // Confirm before deleting (or issuing new passports).
   const dlg = document.getElementById('confirm-dialog');
   if (dlg && typeof dlg.showModal === 'function') {
     const title = dlg.querySelector('.dlg-title');
@@ -50,14 +50,18 @@
     let pending = null;
     const COPY = {
       event: ['Its stamp will be removed from every passport. This can’t be undone.', 'Delete event'],
-      student: ['Their passport and all its stamps will be deleted. This can’t be undone.', 'Delete student'],
+      student: ['All their passports and stamps will be deleted. This can’t be undone.', 'Delete student'],
+      issue: ['Every student gets a new, empty passport today, valid until the date you chose. The current passports move to their shelf with all their stamps. This can’t be undone.', 'Issue passports', 'Issue new passports?'],
     };
     document.querySelectorAll('form[data-confirm]').forEach((form) => {
       form.addEventListener('submit', (e) => {
         if (form.dataset.confirmed === 'true') return;
         e.preventDefault();
-        const [body, label] = COPY[form.dataset.confirm] || COPY.event;
-        title.textContent = `Delete ${form.dataset.target}?`;
+        const [body, label, heading] = COPY[form.dataset.confirm] || COPY.event;
+        title.textContent = heading || `Delete ${form.dataset.target}?`;
+        // SVG elements have no .hidden property, so set the attribute itself.
+        const kind = form.dataset.confirm === 'issue' ? 'issue' : 'delete';
+        dlg.querySelectorAll('[data-dlg-icon]').forEach((s) => s.toggleAttribute('hidden', s.dataset.dlgIcon !== kind));
         text.textContent = body;
         ok.textContent = label;
         pending = form;

@@ -91,12 +91,54 @@ func (a *App) requireStudent(w http.ResponseWriter, r *http.Request) (*Student, 
 	return st, true
 }
 
+// handlePassport shows the signed-in student's current passport, with the
+// shelf of their earlier ones.
 func (a *App) handlePassport(w http.ResponseWriter, r *http.Request) {
 	st, ok := a.requireStudent(w, r)
 	if !ok {
 		return
 	}
-	stamps, err := a.store.Stamps(st.ID)
+	p, err := a.store.CurrentPassport(st.ID)
+	if err != nil {
+		a.serverError(w, err)
+		return
+	}
+	a.renderPassport(w, r, st, p)
+}
+
+// handleShelfPassport shows one of the student's earlier passports.
+func (a *App) handleShelfPassport(w http.ResponseWriter, r *http.Request) {
+	st, ok := a.requireStudent(w, r)
+	if !ok {
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	p, err := a.store.PassportByID(st.ID, id)
+	if errors.Is(err, ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		a.serverError(w, err)
+		return
+	}
+	if p.Current {
+		http.Redirect(w, r, "/jawaz", http.StatusSeeOther)
+		return
+	}
+	a.renderPassport(w, r, st, p)
+}
+
+func (a *App) renderPassport(w http.ResponseWriter, r *http.Request, st *Student, p *Passport) {
+	stamps, err := a.store.PassportStamps(p.ID)
+	if err != nil {
+		a.serverError(w, err)
+		return
+	}
+	all, err := a.store.StudentPassports(st.ID)
 	if err != nil {
 		a.serverError(w, err)
 		return
@@ -104,10 +146,13 @@ func (a *App) handlePassport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex")
 	a.render(w, r, "passport", map[string]any{
-		"P":            buildPassportView(st, stamps),
-		"PassportNo":   passportNumber(st.PassportNo),
-		"AppleWallet":  a.apple != nil,
-		"GoogleWallet": a.google != nil,
+		"P":            buildPassportView(st, p, stamps),
+		"PassportNo":   passportNumber(p.No),
+		"Archived":     !p.Current,
+		"Shelf":        shelfItems(all),
+		"ShelfID":      p.ID,
+		"AppleWallet":  a.apple != nil && p.Current,
+		"GoogleWallet": a.google != nil && p.Current,
 	})
 }
 

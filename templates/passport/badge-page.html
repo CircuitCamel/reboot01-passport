@@ -18,11 +18,18 @@
       {{with .Stamp}}
         {{if .Kind}}{{stamp .Kind .Date}}{{else}}<img class="pp-stamp pp-stamp-img" src="/badge/{{.EventID}}.svg" alt="{{.Name}} stamp">{{end}}
       {{else}}
+        {{if .Archived}}
+        <div class="pp-empty-slot pp-empty-unused">
+          <span class="pp-empty-title">Unused page</span>
+          <span class="pp-empty-note">This passport has expired</span>
+        </div>
+        {{else}}
         <div class="pp-empty-slot">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v8M8 12h8"></path></svg>
           <span class="pp-empty-title">Space for your next stamp</span>
           <span class="pp-empty-note">Attend an event to fill this page</span>
         </div>
+        {{end}}
       {{end}}
     </div>
 
