@@ -287,11 +287,33 @@ make full    # git pull --rebase, rebuild, then run (stops if the pull fails)
 
 The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 
+### Database migrations
+
+The schema lives in SQL files in `internal/store/migrations/`, managed with
+[sql-migrate](https://github.com/rubenv/sql-migrate). The app applies any new
+ones when it starts and records them in the `schema_migrations` table, so
+deploying is still just `make full`.
+
+To change the schema, add a migration (never edit one that has been released):
+
+```sh
+make migrate-new name=add_event_capacity   # creates internal/store/migrations/<timestamp>-add_event_capacity.sql
+```
+
+Fill in its `-- +migrate Up` and `-- +migrate Down` parts, then run `make test`.
+`make migrate-status` lists what has been applied and `make migrate-down` undoes
+the newest one. Both use the sql-migrate command with `dbconfig.yml` on `DB_PATH`
+(default `data/passport.db`, e.g. `make migrate-status DB_PATH=/path/to/passport.db`).
+
+Databases from before sql-migrate are upgraded automatically the first time:
+they get any missing columns, each student's old passport number becomes their
+passport in the first year, and the first migration is recorded.
+
 ### Project layout
 
 ```
 cmd/passport/        main: reads settings (env / .env), starts the server and background jobs
-internal/store/      SQLite: students, events, stamps, yearly passports (schema and upgrades in store.go)
+internal/store/      SQLite: students, events, stamps, yearly passports; migrations/ holds the schema
 internal/server/     the website: routes and pages (server.go), sessions, student pages,
                      council dashboard (admin.go), scanner (scan.go), reboot01 sign-in (gitea.go),
                      Reboot ID sync (reboot.go), passport page data and stamp designs (passport.go)

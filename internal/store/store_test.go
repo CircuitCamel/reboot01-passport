@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	migrate "github.com/rubenv/sql-migrate"
 )
 
 func testStore(t *testing.T) *Store {
@@ -337,6 +339,10 @@ func TestMigrateOldDatabase(t *testing.T) {
 	if _, err := db.Exec(oldSchema); err != nil {
 		t.Fatal(err)
 	}
+	// "make migrate-status" before the upgrade leaves an empty table behind.
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (id TEXT NOT NULL PRIMARY KEY, applied_at DATETIME)`); err != nil {
+		t.Fatal(err)
+	}
 	db.Close()
 
 	s, err := Open(path)
@@ -344,15 +350,20 @@ func TestMigrateOldDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	for _, c := range addedColumns {
-		if ok, _ := s.hasColumn(c.table, c.column); !ok {
+	for _, c := range oldColumns {
+		if ok, _ := s.hasColumn(c.table, c.column); !ok && c.column != "passport_no" {
 			t.Errorf("%s.%s not added", c.table, c.column)
 		}
 	}
+	// The old numbers moved to the passports table and the column is gone.
+	if ok, _ := s.hasColumn("students", "passport_no"); ok {
+		t.Error("students.passport_no should be dropped")
+	}
+	assertMigrated(t, s)
 	// Each student keeps their number, now on their first yearly passport,
 	// and the stamp is in it, verified by the council.
 	cur, _ := s.CurrentEdition()
-	if cur.ExpiresOn != FirstPassportExpiry || cur.Passports != 2 || cur.Stamps != 1 {
+	if cur.ExpiresOn != "2027-12-31" || cur.Passports != 2 || cur.Stamps != 1 {
 		t.Fatalf("first edition: %+v", cur)
 	}
 	ada, _ := s.StudentByID(1)
@@ -375,5 +386,72 @@ func TestMigrateOldDatabase(t *testing.T) {
 	}
 	if eds, _ := s.ListEditions(); len(eds) != 1 || eds[0].Passports != 3 {
 		t.Fatalf("after reopening: %+v", eds)
+	}
+}
+
+// assertMigrated checks that sql-migrate recorded every migration.
+func assertMigrated(t *testing.T, s *Store) {
+	t.Helper()
+	files, _ := migrations.ReadDir("migrations")
+	records, err := migrationSet.GetMigrationRecords(s.db, "sqlite3")
+	if err != nil || len(records) != len(files) {
+		t.Fatalf("schema_migrations has %d records for %d files (%v)", len(records), len(files), err)
+	}
+}
+
+func TestMigrateNewDatabase(t *testing.T) {
+	s := testStore(t)
+	assertMigrated(t, s)
+	if old, _ := s.hasColumn("students", "passport_no"); old {
+		t.Error("new databases have no students.passport_no")
+	}
+	if cur, err := s.CurrentEdition(); err != nil || cur.ExpiresOn != "2027-12-31" || cur.Passports != 0 {
+		t.Fatalf("first edition: %+v %v", cur, err)
+	}
+}
+
+func TestMigrateDatabaseFromBeforeSQLMigrate(t *testing.T) {
+	// A database made by the version just before sql-migrate: the full
+	// schema, but no schema_migrations table yet.
+	path := t.TempDir() + "/pre.db"
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada, _ := s.CreateStudent("Ada", "ada")
+	// (As if "make migrate-status" had run: the table exists but is empty.)
+	if _, err := s.db.Exec(`DELETE FROM schema_migrations`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	if s, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	assertMigrated(t, s)
+	if st, _ := s.StudentByID(ada.ID); st.PassportNo != 0 {
+		t.Fatalf("ada: %+v", st)
+	}
+	if eds, _ := s.ListEditions(); len(eds) != 1 || eds[0].Passports != 1 {
+		t.Fatalf("editions: %+v", eds)
+	}
+}
+
+func TestMigrationsGoDownAndUp(t *testing.T) {
+	s := testStore(t)
+	source := migrate.EmbedFileSystemMigrationSource{FileSystem: migrations, Root: "migrations"}
+	if _, err := migrationSet.Exec(s.db, "sqlite3", source, migrate.Down); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if ok, _ := s.hasTable("students"); ok {
+		t.Fatal("down left the students table")
+	}
+	if _, err := migrationSet.Exec(s.db, "sqlite3", source, migrate.Up); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	assertMigrated(t, s)
+	if _, err := s.CreateStudent("Ada", "ada"); err != nil {
+		t.Fatal(err)
 	}
 }

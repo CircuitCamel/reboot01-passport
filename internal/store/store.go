@@ -2,6 +2,8 @@
 package store
 
 import (
+	"embed"
+
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -10,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	migrate "github.com/rubenv/sql-migrate"
 
 	_ "modernc.org/sqlite"
 )
@@ -28,78 +32,14 @@ type Store struct {
 	db *sql.DB
 }
 
-const schema = `
-CREATE TABLE IF NOT EXISTS students (
-	id           INTEGER PRIMARY KEY,
-	token        TEXT NOT NULL UNIQUE, -- secret code in the student's QR
-	name         TEXT NOT NULL,
-	student_code TEXT NOT NULL UNIQUE, -- reboot01 username
-	gitea_sub    TEXT,                 -- reboot01 account id, set at first sign-in
-	cohort       TEXT NOT NULL DEFAULT '',
-	first_name   TEXT NOT NULL DEFAULT '', -- from the Reboot ID API
-	last_name    TEXT NOT NULL DEFAULT '',
-	reboot_id    INTEGER NOT NULL DEFAULT 0,
-	created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS events (
-	id         INTEGER PRIMARY KEY,
-	name       TEXT NOT NULL,
-	event_date TEXT NOT NULL, -- YYYY-MM-DD
-	tagline    TEXT NOT NULL DEFAULT '',
-	venue      TEXT NOT NULL DEFAULT '',
-	stamp      TEXT NOT NULL DEFAULT '', -- built-in stamp design, or '' for badge_svg
-	badge_svg  BLOB NOT NULL,
-	created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
--- One row per year of passports; the newest is the current one.
-CREATE TABLE IF NOT EXISTS editions (
-	id         INTEGER PRIMARY KEY,
-	issued_on  TEXT NOT NULL, -- YYYY-MM-DD
-	expires_on TEXT NOT NULL,
-	created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS passports (
-	id          INTEGER PRIMARY KEY,
-	student_id  INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-	edition_id  INTEGER NOT NULL REFERENCES editions(id),
-	passport_no INTEGER NOT NULL UNIQUE,
-	issued_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-	UNIQUE (student_id, edition_id)
-);
-CREATE TABLE IF NOT EXISTS attendance (
-	student_id  INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-	event_id    INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-	passport_id INTEGER, -- the passport the stamp is in
-	verified_by TEXT NOT NULL DEFAULT '',
-	scanned_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-	PRIMARY KEY (student_id, event_id)
-);
-CREATE TABLE IF NOT EXISTS settings (
-	key   TEXT PRIMARY KEY,
-	value TEXT NOT NULL
-);
-`
+// migrations are the SQL files in migrations/, applied in order by
+// sql-migrate when the store opens. To change the schema, add the next
+// numbered file; never edit one that has been released.
+//
+//go:embed migrations/*.sql
+var migrations embed.FS
 
-// addedColumns are columns added after the first release. Databases created
-// by older versions get them on startup.
-var addedColumns = []struct{ table, column, definition string }{
-	{"students", "gitea_sub", "TEXT"},
-	{"students", "cohort", "TEXT NOT NULL DEFAULT ''"},
-	{"students", "first_name", "TEXT NOT NULL DEFAULT ''"},
-	{"students", "last_name", "TEXT NOT NULL DEFAULT ''"},
-	{"students", "reboot_id", "INTEGER NOT NULL DEFAULT 0"},
-	{"events", "tagline", "TEXT NOT NULL DEFAULT ''"},
-	{"events", "venue", "TEXT NOT NULL DEFAULT ''"},
-	{"events", "stamp", "TEXT NOT NULL DEFAULT ''"},
-	{"attendance", "verified_by", "TEXT NOT NULL DEFAULT ''"},
-	{"attendance", "passport_id", "INTEGER"},
-}
-
-const indexes = `
-CREATE UNIQUE INDEX IF NOT EXISTS students_gitea_sub ON students(gitea_sub);
-CREATE INDEX IF NOT EXISTS attendance_event ON attendance(event_id);
-CREATE INDEX IF NOT EXISTS attendance_passport ON attendance(passport_id);
-`
+var migrationSet = migrate.MigrationSet{TableName: "schema_migrations"}
 
 // Open opens the database at path, creating it (and its folder) if needed,
 // and brings an older database up to date.
@@ -109,7 +49,7 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_time_format=sqlite")
 	if err != nil {
 		return nil, err
 	}
@@ -127,10 +67,51 @@ func Open(path string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) migrate() error {
-	if _, err := s.db.Exec(schema); err != nil {
+	if err := s.prepareOldDatabase(); err != nil {
 		return err
 	}
-	for _, c := range addedColumns {
+	source := migrate.EmbedFileSystemMigrationSource{FileSystem: migrations, Root: "migrations"}
+	if _, err := migrationSet.Exec(s.db, "sqlite3", source, migrate.Up); err != nil {
+		return err
+	}
+	return s.moveOldPassportNumbers()
+}
+
+// ---- databases from before sql-migrate ----
+
+// oldColumns were added to the tables one release at a time before the
+// switch to sql-migrate.
+var oldColumns = []struct{ table, column, definition string }{
+	{"students", "gitea_sub", "TEXT"},
+	{"students", "passport_no", "INTEGER"},
+	{"students", "cohort", "TEXT NOT NULL DEFAULT ''"},
+	{"students", "first_name", "TEXT NOT NULL DEFAULT ''"},
+	{"students", "last_name", "TEXT NOT NULL DEFAULT ''"},
+	{"students", "reboot_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"events", "tagline", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "venue", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "stamp", "TEXT NOT NULL DEFAULT ''"},
+	{"attendance", "verified_by", "TEXT NOT NULL DEFAULT ''"},
+	{"attendance", "passport_id", "INTEGER"},
+}
+
+// prepareOldDatabase gives a database created before sql-migrate (tables but
+// no migrations recorded) every column the first migration expects.
+func (s *Store) prepareOldDatabase() error {
+	if hasStudents, err := s.hasTable("students"); err != nil || !hasStudents {
+		return err
+	}
+	// "sql-migrate status" creates an empty schema_migrations table, so
+	// look for records, not just the table.
+	if tracked, err := s.hasTable(migrationSet.TableName); err != nil {
+		return err
+	} else if tracked {
+		var n int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM ` + migrationSet.TableName).Scan(&n); err != nil || n > 0 {
+			return err
+		}
+	}
+	for _, c := range oldColumns {
 		has, err := s.hasColumn(c.table, c.column)
 		if err != nil {
 			return err
@@ -141,31 +122,15 @@ func (s *Store) migrate() error {
 			}
 		}
 	}
-	if _, err := s.db.Exec(indexes); err != nil {
-		return err
-	}
-	// Stamps from before verifiers were recorded were all given by the
-	// shared council login.
-	if _, err := s.db.Exec(`UPDATE attendance SET verified_by = ? WHERE verified_by = ''`, DefaultVerifier); err != nil {
-		return err
-	}
-	return s.migratePassports()
+	return nil
 }
 
-func (s *Store) hasColumn(table, column string) (bool, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n)
-	return n > 0, err
-}
-
-// migratePassports makes sure there is a current edition, that every student
-// has a passport, and that every stamp is in one. Before yearly passports,
-// each student had one number (students.passport_no); that passport becomes
-// their passport in the first edition, with all their stamps.
-func (s *Store) migratePassports() error {
-	// Checked before the transaction: the store has a single connection.
-	old, err := s.hasColumn("students", "passport_no")
-	if err != nil {
+// moveOldPassportNumbers finishes upgrading a database from before yearly
+// passports, when each student had one number (students.passport_no). That
+// passport becomes their passport in the first edition, with all their
+// stamps, and the old column is dropped. It does nothing on newer databases.
+func (s *Store) moveOldPassportNumbers() error {
+	if old, err := s.hasColumn("students", "passport_no"); err != nil || !old {
 		return err
 	}
 	tx, err := s.db.Begin()
@@ -173,25 +138,18 @@ func (s *Store) migratePassports() error {
 		return err
 	}
 	defer tx.Rollback()
-
-	if _, err := tx.Exec(`INSERT INTO editions(issued_on, expires_on)
-		SELECT COALESCE((SELECT date(MIN(created_at)) FROM students), date('now')), ?
-		WHERE NOT EXISTS (SELECT 1 FROM editions)`, FirstPassportExpiry); err != nil {
-		return err
-	}
 	edition, err := currentEditionID(tx)
 	if err != nil {
 		return err
 	}
-	if old {
-		if _, err := tx.Exec(`
-			INSERT INTO passports(student_id, edition_id, passport_no, issued_at)
-			SELECT s.id, ?, s.passport_no, s.created_at FROM students s
-			WHERE s.passport_no IS NOT NULL AND NOT EXISTS (SELECT 1 FROM passports p WHERE p.student_id = s.id)`, edition); err != nil {
-			return err
-		}
+	if _, err := tx.Exec(`
+		INSERT INTO passports(student_id, edition_id, passport_no, issued_at)
+		SELECT s.id, ?, s.passport_no, s.created_at FROM students s
+		WHERE s.passport_no IS NOT NULL AND NOT EXISTS (SELECT 1 FROM passports p WHERE p.student_id = s.id)`, edition); err != nil {
+		return err
 	}
-	var missing []int64
+	// Students from before passport numbers get the next ones.
+	var unnumbered []int64
 	rows, err := tx.Query(`SELECT id FROM students s WHERE NOT EXISTS (SELECT 1 FROM passports p WHERE p.student_id = s.id) ORDER BY id`)
 	if err != nil {
 		return err
@@ -202,21 +160,41 @@ func (s *Store) migratePassports() error {
 			rows.Close()
 			return err
 		}
-		missing = append(missing, id)
+		unnumbered = append(unnumbered, id)
 	}
 	rows.Close()
-	for _, id := range missing {
+	for _, id := range unnumbered {
 		if err := issuePassport(tx, id, edition); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(`
-		UPDATE attendance SET passport_id =
+	for _, q := range []string{
+		`UPDATE attendance SET passport_id =
 			(SELECT p.id FROM passports p WHERE p.student_id = attendance.student_id ORDER BY p.edition_id LIMIT 1)
-		WHERE passport_id IS NULL`); err != nil {
-		return err
+			WHERE passport_id IS NULL`,
+		// Stamps from before verifiers were recorded were all given by the
+		// shared council login.
+		`UPDATE attendance SET verified_by = '` + DefaultVerifier + `' WHERE verified_by = ''`,
+		`DROP INDEX IF EXISTS students_passport_no`,
+		`ALTER TABLE students DROP COLUMN passport_no`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
+}
+
+func (s *Store) hasTable(name string) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&n)
+	return n > 0, err
+}
+
+func (s *Store) hasColumn(table, column string) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n)
+	return n > 0, err
 }
 
 // SessionSecret returns the random secret that session cookies are signed

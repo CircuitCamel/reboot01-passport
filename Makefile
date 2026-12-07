@@ -4,7 +4,7 @@ export GOMODCACHE := $(CURDIR)/.cache/go/mod
 export GOCACHE    := $(CURDIR)/.cache/go-build
 export GOTOOLCHAIN := local
 
-.PHONY: run build test tidy fmt full
+.PHONY: run build test tidy fmt full migrate-status migrate-new migrate-down
 
 run:
 	go run ./cmd/passport
@@ -27,3 +27,20 @@ full:
 	git pull --rebase
 	$(MAKE) build
 	exec ./passport
+
+# Database migrations (internal/store/migrations, applied automatically when
+# the app starts). These use the sql-migrate command with dbconfig.yml.
+DB_PATH ?= data/passport.db
+export DB_PATH
+SQL_MIGRATE := go run github.com/rubenv/sql-migrate/sql-migrate@v1.8.1
+
+migrate-status:
+	$(SQL_MIGRATE) status
+
+# make migrate-new name=add_event_capacity
+migrate-new:
+	$(SQL_MIGRATE) new $(name)
+
+# Undo the newest migration.
+migrate-down:
+	$(SQL_MIGRATE) down -limit=1

@@ -1,0 +1,7 @@
+# Settings for the sql-migrate command (make migrate-status / migrate-new /
+# migrate-down). The app itself applies migrations when it starts.
+development:
+  dialect: sqlite3
+  datasource: ${DB_PATH}?_foreign_keys=1
+  dir: internal/store/migrations
+  table: schema_migrations

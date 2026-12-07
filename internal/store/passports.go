@@ -14,9 +14,6 @@ import (
 // student's shelf. Stamps belong to the passport that was current when the
 // student was scanned.
 
-// FirstPassportExpiry is when the first passports expire.
-const FirstPassportExpiry = "2027-12-31"
-
 const isoDate = "2006-01-02"
 
 // Edition is one year's issue of passports.
