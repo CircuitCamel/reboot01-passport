@@ -189,12 +189,12 @@ contents (name, username, passport number, QR code) to Google.
 
 ## Themes and design
 
-Every page uses the Reboot01 Event Passport design: `static/app.css` (sign-in, council
-login, dashboard, scanner, print cards) and `static/passport.css` (the passport book),
-with the design's components as template partials in `templates/app/` and
-`templates/passport/`. A button at the top right of every page switches **Light** and
+Every page uses the Reboot01 Event Passport design: `web/static/app.css` (sign-in, council
+login, dashboard, scanner, print cards) and `web/static/passport.css` (the passport book),
+with the design's components as template partials in `web/templates/app/` and
+`web/templates/passport/`. A button at the top right of every page switches **Light** and
 **Dark**; new visitors get the one matching their device, and the choice is remembered
-in that browser (`static/theme.js`). Colors are CSS variables at the top of each
+in that browser (`web/static/theme.js`). Colors are CSS variables at the top of each
 stylesheet. The passport pages keep their own colors in both themes.
 
 ## The passport page (`/jawaz`)
@@ -208,7 +208,7 @@ Everything on it comes from data, not markup:
 | ID page | Passport no. `R01-000000` and the machine-readable lines (with the expiry date) | this passport's number (same number as `#00000` in admin) |
 | Stamp pages | One page per event attended, in the order earned | attendance |
 | Stamp pages | Stamp, name, tagline, date (DD.MM.YYYY), venue, stamp no. | the event |
-| Stamp pages | "Verified by" | the admin who scanned the student in, recorded with the stamp. With the single shared council login this is always **Event Organisers** (`defaultVerifier` / `adminName` in `auth.go`, the place to change when admin accounts are added) |
+| Stamp pages | "Verified by" | the admin who scanned the student in, recorded with the stamp. With the single shared council login this is always **Event Organisers** (`store.DefaultVerifier` / `adminName` in `internal/server/sessions.go`, the place to change when admin accounts are added) |
 
 Empty pages fill out the last spread, so there is always room for the next stamp.
 The ID page shows the check-in QR students show at events; tapping it opens a large version.
@@ -232,12 +232,12 @@ when the student is scanned, and each event can still be stamped only once.
   when they expire (new ones are issued the day after) or **Issue new passports** early
   with a chosen expiry date (it asks to confirm first).
 
-Code: `passports.go` (editions, passports, renewal), `templates/passport/*`, the
-Passports panel in `templates/admin.html`.
+Code: `internal/store/passports.go` (editions, passports, renewal),
+`web/templates/passport/*`, the Passports panel in `web/templates/admin.html`.
 
-Templates: `templates/passport.html` (page), `templates/passport/` (cover, inside
-cover, ID page, stamp page, shared line art), `passport.go` (builds the page data),
-`static/passport.css` / `static/passport.js`.
+Templates: `web/templates/passport.html` (page), `web/templates/passport/` (cover, inside
+cover, ID page, stamp page, shared line art), `internal/server/passport.go` (builds the page data),
+`web/static/passport.css` / `web/static/passport.js`.
 
 ## Design
 
@@ -247,16 +247,16 @@ the sign-in pages and council admin, designed on the same canvas ("Sign-in & adm
 
 Built from it: student sign-in (`/`), council login (`/admin/login`), the council
 dashboard (`/admin`), the scanner (`/admin/scan`) and the print cards (`/admin/print`),
-using `static/app.css` (the design's shared stylesheet), `static/app.js` and the
-components in `templates/app/components.html` (AppHeader, Banner, Field, ConfirmDialog).
+using `web/static/app.css` (the design's shared stylesheet), `web/static/app.js` and the
+components in `web/templates/app/components.html` (AppHeader, Banner, Field, ConfirmDialog).
 
 ## Stamp designs
 
-Each built-in stamp is its own component in `templates/stamps/<key>.html`: a full-size
+Each built-in stamp is its own component in `web/templates/stamps/<key>.html`: a full-size
 SVG (`stamp/<key>`, given the event date) and a small icon for the stamp list
 (`stamp-icon/<key>`). Built in: `piscine-go`, `hackathon`, `piscine-js`, `game-jam`,
 `tech-talk`, `demo-day`, `national-day`, `movie-night`, `winter-gathering`, `ghabga`. To add one, create a new file with both defines and add a line
-to `stampDesigns` in `passport.go` (key, name, default tagline, two-letter code, ink
+to `stampDesigns` in `internal/server/passport.go` (key, name, default tagline, two-letter code, ink
 color). The app refuses to start if a listed design has no template.
 
 ## Badges
@@ -280,12 +280,27 @@ Rows whose `student_code` already exists are skipped.
 ## Development
 
 ```sh
-make test    # go test
+make test    # go test ./...
 make build   # ./passport binary
-make update  # git pull --rebase, rebuild, then run (stops if the pull fails)
+make full    # git pull --rebase, rebuild, then run (stops if the pull fails)
 ```
 
 The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
+
+### Project layout
+
+```
+cmd/passport/        main: reads settings (env / .env), starts the server and background jobs
+internal/store/      SQLite: students, events, stamps, yearly passports (schema and upgrades in store.go)
+internal/server/     the website: routes and pages (server.go), sessions, student pages,
+                     council dashboard (admin.go), scanner (scan.go), reboot01 sign-in (gitea.go),
+                     Reboot ID sync (reboot.go), passport page data and stamp designs (passport.go)
+internal/rebootid/   Reboot ID API client
+internal/wallet/     Apple Wallet and Google Wallet passes
+web/                 templates/ and static/ (CSS, JS, fonts, images), embedded in the binary
+deploy/              nginx config
+docs/  examples/  scripts/
+```
 
 ## Routes
 
@@ -312,6 +327,6 @@ The Makefile keeps Go's module and build caches inside `.cache/` in this repo.
 ## Third-party assets
 
 - [smallstep/pkcs7](https://github.com/smallstep/pkcs7) — MIT, signs Apple Wallet passes
-- [Space Grotesk](https://github.com/floriankarsten/space-grotesk), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), [Noto Kufi Arabic](https://fonts.google.com/noto/specimen/Noto+Kufi+Arabic) — SIL Open Font License (`static/fonts/*-LICENSE.txt`), used by the passport page
-- Reboot01 logo and favicon (`static/brand/`) — Reboot01's own marks
-- [jsQR](https://github.com/cozmo/jsQR) 1.4.0 — Apache 2.0 (`static/vendor/jsQR-LICENSE.txt`), loaded only when the browser lacks `BarcodeDetector`
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), [Noto Kufi Arabic](https://fonts.google.com/noto/specimen/Noto+Kufi+Arabic) — SIL Open Font License (`web/static/fonts/*-LICENSE.txt`), used by the passport page
+- Reboot01 logo and favicon (`web/static/brand/`) — Reboot01's own marks
+- [jsQR](https://github.com/cozmo/jsQR) 1.4.0 — Apache 2.0 (`web/static/vendor/jsQR-LICENSE.txt`), loaded only when the browser lacks `BarcodeDetector`
