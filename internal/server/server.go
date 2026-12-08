@@ -37,6 +37,10 @@ type Config struct {
 
 	Apple  wallet.AppleConfig  // Apple Wallet passes (off when unset)
 	Google wallet.GoogleConfig // Google Wallet passes (off when unset)
+
+	// CORSOrigins may call /api from the browser (with cookies), e.g. a
+	// frontend on another subdomain. Same-origin calls need nothing.
+	CORSOrigins []string
 }
 
 func (c Config) giteaEnabled() bool  { return c.GiteaClientID != "" && c.GiteaClientSecret != "" }
@@ -53,6 +57,7 @@ type Server struct {
 	pages      map[string]*template.Template
 	stamps     *template.Template // built-in stamp designs
 	now        func() time.Time   // the clock (tests set it)
+	origins    map[string]bool    // CORS origins for /api
 	// assetVersion is a hash of the static files, added to CSS/JS URLs so
 	// browsers fetch new copies after an update.
 	assetVersion string
@@ -70,6 +75,12 @@ func New(cfg Config, st *store.Store) (*Server, error) {
 		studentKey: hmacSum([]byte(secret), "student-session"),
 		reboot:     rebootid.New(cfg.RebootIDURL, cfg.RebootIDKey),
 		now:        time.Now,
+		origins:    map[string]bool{},
+	}
+	for _, o := range cfg.CORSOrigins {
+		if o := originOf(o); o != "" {
+			s.origins[o] = true
+		}
 	}
 	cfg.Google.BaseURL = cfg.BaseURL
 	if s.apple, err = wallet.LoadApple(cfg.Apple); err != nil {
@@ -264,12 +275,21 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /admin/scan", s.requireAdmin(s.handleScanPage))
 	mux.HandleFunc("POST /admin/api/scan", s.requireAdmin(s.handleScanAPI))
 
+	// JSON API (api.go, documented in API.md)
+	s.apiRoutes(mux)
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store") // stamp images that may be cached say so themselves
+			if s.cors(w, r) {
+				return
+			}
+		}
 		mux.ServeHTTP(w, r)
 	})
 }

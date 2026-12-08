@@ -16,7 +16,10 @@ import (
 // missing them.
 
 type syncResult struct {
-	Updated, NotFound int
+	Updated  int    `json:"updated"`
+	NotFound int    `json:"not_found"`
+	Error    string `json:"error,omitempty"`
+	Message  string `json:"message,omitempty"`
 }
 
 func syncMessage(res syncResult, err error) string {

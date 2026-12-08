@@ -11,6 +11,8 @@ Previous/Next, ← → keys, swipes, or the "Stamps in this passport" list.
   `modernc.org/sqlite` (pure Go, no cgo). Everything (templates, CSS, JS, font)
   is embedded, so it ships as one binary.
 - **Frontend:** no framework — server-rendered HTML plus ~100 lines of vanilla JS.
+- **API:** the same features as JSON under `/api` (council token or website
+  session), for other apps and scripts. See **[API.md](API.md)**.
 
 ## Quick start
 
@@ -45,6 +47,7 @@ Use `ENV_FILE=path` to load a different file.
 | `BASE_URL`       | `http://localhost:PORT` | Public URL; it's encoded into every QR code, so set it before printing QRs. Use `https://…` in production (also makes cookies `Secure`). |
 | `GITEA_URL`      | `https://learn.reboot01.com/git` | reboot01 Gitea used for student sign-in. |
 | `GITEA_CLIENT_ID` / `GITEA_CLIENT_SECRET` | — | OAuth2 app credentials. Sign-in is hidden until both are set. |
+| `CORS_ORIGINS`   | —                       | Other origins allowed to call `/api` from a browser, comma separated (e.g. `https://app.example.org`). |
 
 ## Sign in with reboot01
 
@@ -314,7 +317,7 @@ passport in the first year, and the first migration is recorded.
 ```
 cmd/passport/        main: reads settings (env / .env), starts the server and background jobs
 internal/store/      SQLite: students, events, stamps, yearly passports; migrations/ holds the schema
-internal/server/     the website: routes and pages (server.go), sessions, student pages,
+internal/server/     the website and the JSON API (api.go): routes and pages (server.go), sessions, student pages,
                      council dashboard (admin.go), scanner (scan.go), reboot01 sign-in (gitea.go),
                      Reboot ID sync (reboot.go), passport page data and stamp designs (passport.go)
 internal/rebootid/   Reboot ID API client
@@ -345,6 +348,7 @@ docs/  examples/  scripts/
 | `GET /admin/students.csv` | admin | Export passport numbers, names, usernames, badge counts |
 | `GET /admin/students/{id}/qr.png` | admin | A student's QR (for printed cards) |
 | `GET /admin/print` | admin | Printable QR cards |
+| `/api/…` | see [API.md](API.md) | JSON API |
 
 ## Third-party assets
 

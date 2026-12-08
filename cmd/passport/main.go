@@ -50,6 +50,8 @@ func main() {
 			KeyFile:  os.Getenv("GOOGLE_WALLET_KEY_FILE"),
 			Org:      org,
 		},
+
+		CORSOrigins: strings.Fields(strings.ReplaceAll(os.Getenv("CORS_ORIGINS"), ",", " ")),
 	}
 	if len(cfg.AdminPassword) < 6 {
 		log.Fatal("ADMIN_PASSWORD must be set (at least 6 characters)")

@@ -94,6 +94,9 @@ func (s *Server) handleCreateStudent(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// errBadCSV is an import that stopped because the CSV couldn't be read.
+var errBadCSV = errors.New("CSV error")
+
 // importResult summarises a CSV import.
 type importResult struct {
 	Added, Duplicates, Invalid int
@@ -113,7 +116,7 @@ func (s *Server) importStudentsCSV(rd io.Reader) (importResult, error) {
 			break
 		}
 		if err != nil {
-			return res, fmt.Errorf("CSV error: %v", err)
+			return res, fmt.Errorf("%w: %v", errBadCSV, err)
 		}
 		if first {
 			first = false

@@ -49,17 +49,38 @@ func (s *Server) adminSignature(exp int64) string {
 	return hex.EncodeToString(hmacSum(s.adminKey, "admin|"+strconv.FormatInt(exp, 10)))
 }
 
-func (s *Server) isAdmin(r *http.Request) bool {
-	c, err := r.Cookie(adminCookie)
-	if err != nil {
-		return false
+// adminToken is the council credential: "Authorization: Bearer <token>"
+// (API clients) or the session cookie (the website). Both hold the same
+// "<expiry>.<signature>" value.
+func adminToken(r *http.Request) string {
+	if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return strings.TrimSpace(tok)
 	}
-	expStr, sig, _ := strings.Cut(c.Value, ".")
+	if c, err := r.Cookie(adminCookie); err == nil {
+		return c.Value
+	}
+	return ""
+}
+
+// adminExpiry checks the council credential and returns when it expires.
+func (s *Server) adminExpiry(r *http.Request) (time.Time, bool) {
+	expStr, sig, _ := strings.Cut(adminToken(r), ".")
 	exp, err := strconv.ParseInt(expStr, 10, 64)
-	if err != nil || time.Now().Unix() > exp {
-		return false
+	if err != nil || time.Now().Unix() > exp || !hmac.Equal([]byte(sig), []byte(s.adminSignature(exp))) {
+		return time.Time{}, false
 	}
-	return hmac.Equal([]byte(sig), []byte(s.adminSignature(exp)))
+	return time.Unix(exp, 0), true
+}
+
+func (s *Server) isAdmin(r *http.Request) bool {
+	_, ok := s.adminExpiry(r)
+	return ok
+}
+
+// newAdminToken starts a council session that lasts adminTTL.
+func (s *Server) newAdminToken() (string, time.Time) {
+	exp := time.Now().Add(adminTTL).Unix()
+	return strconv.FormatInt(exp, 10) + "." + s.adminSignature(exp), time.Unix(exp, 0)
 }
 
 // adminName is the name recorded as "Verified by" on stamps this admin
@@ -91,17 +112,26 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.FormValue("next"))
-	// Hash both sides so the comparison takes the same time whatever the length.
-	given, want := sha256.Sum256([]byte(r.FormValue("password"))), sha256.Sum256([]byte(s.cfg.AdminPassword))
-	if subtle.ConstantTimeCompare(given[:], want[:]) != 1 {
-		time.Sleep(700 * time.Millisecond) // slow down guessing
+	if !s.checkAdminPassword(r.FormValue("password")) {
 		w.WriteHeader(http.StatusUnauthorized)
 		s.render(w, "login", map[string]any{"Next": next, "Error": "Wrong password."})
 		return
 	}
-	exp := time.Now().Add(adminTTL).Unix()
-	s.setCookie(w, adminCookie, strconv.FormatInt(exp, 10)+"."+s.adminSignature(exp), adminTTL, http.SameSiteStrictMode)
+	token, _ := s.newAdminToken()
+	s.setCookie(w, adminCookie, token, adminTTL, http.SameSiteStrictMode)
 	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// checkAdminPassword compares in constant time and is slow on failure, to
+// slow down guessing.
+func (s *Server) checkAdminPassword(password string) bool {
+	// Hash both sides so the comparison takes the same time whatever the length.
+	given, want := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(s.cfg.AdminPassword))
+	if subtle.ConstantTimeCompare(given[:], want[:]) != 1 {
+		time.Sleep(700 * time.Millisecond)
+		return false
+	}
+	return true
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
