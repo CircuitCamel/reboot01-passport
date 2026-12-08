@@ -67,6 +67,9 @@ func Open(path string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) migrate() error {
+	if err := s.forgetRenamedMigrations(); err != nil {
+		return err
+	}
 	if err := s.prepareOldDatabase(); err != nil {
 		return err
 	}
@@ -74,7 +77,30 @@ func (s *Store) migrate() error {
 	if _, err := migrationSet.Exec(s.db, "sqlite3", source, migrate.Up); err != nil {
 		return err
 	}
-	return s.moveOldPassportNumbers()
+	if err := s.moveOldPassportNumbers(); err != nil {
+		return err
+	}
+	// Badges recorded without a verifier were given by the shared council login.
+	_, err := s.db.Exec(`UPDATE attendance SET verified_by = ? WHERE verified_by = ''`, DefaultVerifier)
+	return err
+}
+
+// renamedMigrations were released under names that no longer exist: the
+// old-design branch briefly had its own first migration. Their records are
+// dropped, so the database counts as untracked and is brought up to the
+// shared schema like any database from before sql-migrate.
+var renamedMigrations = []string{"20261208000000-initial.sql"}
+
+func (s *Store) forgetRenamedMigrations() error {
+	if tracked, err := s.hasTable(migrationSet.TableName); err != nil || !tracked {
+		return err
+	}
+	for _, id := range renamedMigrations {
+		if _, err := s.db.Exec(`DELETE FROM `+migrationSet.TableName+` WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---- databases from before sql-migrate ----
@@ -172,9 +198,6 @@ func (s *Store) moveOldPassportNumbers() error {
 		`UPDATE attendance SET passport_id =
 			(SELECT p.id FROM passports p WHERE p.student_id = attendance.student_id ORDER BY p.edition_id LIMIT 1)
 			WHERE passport_id IS NULL`,
-		// Stamps from before verifiers were recorded were all given by the
-		// shared council login.
-		`UPDATE attendance SET verified_by = '` + DefaultVerifier + `' WHERE verified_by = ''`,
 		`DROP INDEX IF EXISTS students_passport_no`,
 		`ALTER TABLE students DROP COLUMN passport_no`,
 	} {

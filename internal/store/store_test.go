@@ -455,3 +455,61 @@ func TestMigrationsGoDownAndUp(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMigrateDatabaseFromRenamedMigration(t *testing.T) {
+	// For a while the old-design branch had its own first migration,
+	// 20261208000000-initial.sql, with fewer columns than main's.
+	path := t.TempDir() + "/renamed.db"
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+			student_code TEXT NOT NULL UNIQUE, gitea_sub TEXT, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
+		CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT NOT NULL, event_date TEXT NOT NULL,
+			badge_svg BLOB NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
+		CREATE TABLE editions (id INTEGER PRIMARY KEY, issued_on TEXT NOT NULL, expires_on TEXT NOT NULL,
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
+		CREATE TABLE passports (id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+			edition_id INTEGER NOT NULL REFERENCES editions(id), passport_no INTEGER NOT NULL UNIQUE,
+			issued_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (student_id, edition_id));
+		CREATE TABLE attendance (student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+			event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE, passport_id INTEGER,
+			scanned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (student_id, event_id));
+		CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+		CREATE TABLE schema_migrations (id TEXT NOT NULL PRIMARY KEY, applied_at DATETIME);
+		INSERT INTO schema_migrations VALUES('20261208000000-initial.sql', '2026-12-08 17:17:46');
+		INSERT INTO editions(id, issued_on, expires_on) VALUES(1, '2026-12-08', '2027-12-31');
+		INSERT INTO students(id, token, name, student_code) VALUES(1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Ada', 'ada');
+		INSERT INTO passports(id, student_id, edition_id, passport_no) VALUES(1, 1, 1, 0);
+		INSERT INTO settings VALUES('next_passport_no', '1');
+		INSERT INTO events(id, name, event_date, badge_svg) VALUES(1, 'Demo Day', '2026-11-01', x'00');
+		INSERT INTO attendance(student_id, event_id, passport_id) VALUES(1, 1, 1);`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	assertMigrated(t, s)
+	for _, c := range oldColumns {
+		if ok, _ := s.hasColumn(c.table, c.column); !ok && c.column != "passport_no" {
+			t.Errorf("%s.%s not added", c.table, c.column)
+		}
+	}
+	var verifier string
+	s.db.QueryRow(`SELECT verified_by FROM attendance`).Scan(&verifier)
+	if verifier != DefaultVerifier {
+		t.Errorf("verified_by = %q", verifier)
+	}
+	if eds, _ := s.ListEditions(); len(eds) != 1 || eds[0].Passports != 1 {
+		t.Fatalf("editions: %+v", eds)
+	}
+	if st, _ := s.StudentByID(1); st.PassportNo != 0 || st.StampCount != 1 {
+		t.Fatalf("ada: %+v", st)
+	}
+}
