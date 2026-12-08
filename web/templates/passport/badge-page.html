@@ -1,0 +1,59 @@
+{{/* One stamp page (p. 02 onwards). Data: PageView (see passport.go).
+     A page holds one event's stamp, or is an empty "next stamp" page. */}}
+{{define "pp/badge"}}
+<div class="pp-page pp-paper pp-badge-page">
+  {{template "pp/waves-badge"}}
+
+  <div class="pp-badge-inner">
+    <div class="pp-badge-head">
+      <div class="pp-badge-brand">
+        <img src="/static/brand/reboot01-mark.webp" alt="Reboot01" class="pp-badge-mark">
+        <span class="pp-badge-kicker">REBOOT01 · EVENT PASSPORT</span>
+      </div>
+      <span class="pp-badge-no">{{.Label}}</span>
+    </div>
+    <div class="pp-badge-rule" aria-hidden="true"></div>
+
+    <div class="pp-badge-body">
+      {{with .Stamp}}
+        {{if .Kind}}{{stamp .Kind .Date}}{{else}}<img class="pp-stamp pp-stamp-img" src="/badge/{{.EventID}}.svg" alt="{{.Name}} stamp">{{end}}
+      {{else}}
+        {{if .Archived}}
+        <div class="pp-empty-slot pp-empty-unused">
+          <span class="pp-empty-title">Unused page</span>
+          <span class="pp-empty-note">This passport has expired</span>
+        </div>
+        {{else}}
+        <div class="pp-empty-slot">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v8M8 12h8"></path></svg>
+          <span class="pp-empty-title">Space for your next stamp</span>
+          <span class="pp-empty-note">Attend an event to fill this page</span>
+        </div>
+        {{end}}
+      {{end}}
+    </div>
+
+    {{with .Stamp}}
+      <dl class="pp-badge-details">
+        <div class="pp-badge-event">
+          <svg class="pp-ink" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill="{{.Ink}}"></circle></svg>
+          <div class="pp-badge-event-text">
+            <dt class="pp-visually-hidden">Event</dt>
+            <dd class="pp-badge-name">{{.Name}}</dd>
+            {{if .Tagline}}<dd class="pp-badge-tagline">{{.Tagline}}</dd>{{end}}
+          </div>
+        </div>
+        <div class="pp-field"><dt class="pp-label">Date</dt><dd class="pp-val-date">{{.Date}}</dd></div>
+        <div class="pp-field"><dt class="pp-label">Venue</dt><dd class="pp-val-sm">{{.Venue}}</dd></div>
+        <div class="pp-field"><dt class="pp-label">Stamp no.</dt><dd class="pp-val-date">{{.Serial}}</dd></div>
+        <div class="pp-field"><dt class="pp-label">Verified by</dt><dd class="pp-val-sm">{{.VerifiedBy}}</dd></div>
+      </dl>
+    {{else}}
+      <div class="pp-badge-unstamped">
+        <span>Unstamped</span>
+        <span>R01 · p. {{.Label}}</span>
+      </div>
+    {{end}}
+  </div>
+</div>
+{{end}}

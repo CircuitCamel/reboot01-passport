@@ -23,14 +23,6 @@ var (
 	ErrDuplicate = errors.New("duplicate")
 )
 
-// InvalidError is input the store refuses (a missing name, a bad date…).
-// Its message is meant for the person who sent it.
-type InvalidError struct{ msg string }
-
-func (e *InvalidError) Error() string { return e.msg }
-
-func invalid(msg string) error { return &InvalidError{msg} }
-
 // DefaultVerifier is who verifies stamps while there is one shared council
 // login (shown as "Verified by" on stamp pages).
 const DefaultVerifier = "Event Organisers"
@@ -73,9 +65,6 @@ func Open(path string) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
-
-// Ping checks that the database answers.
-func (s *Store) Ping() error { return s.db.Ping() }
 
 func (s *Store) migrate() error {
 	if err := s.forgetRenamedMigrations(); err != nil {

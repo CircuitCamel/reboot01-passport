@@ -219,7 +219,7 @@ func TestGoogleSaveURL(t *testing.T) {
 	if obj.ID != "3388000000012345678.jawaz-"+ada.Token || obj.Barcode.Type != "QR_CODE" || obj.Barcode.Value != ada.Token || obj.Barcode.AlternateText != "#00000" {
 		t.Fatalf("object: %+v", obj)
 	}
-	if obj.Logo == nil || obj.Logo.SourceURI.URI != "https://jawaz.example.org/api/wallet/logo.png" {
+	if obj.Logo == nil || obj.Logo.SourceURI.URI != "https://jawaz.example.org/wallet/logo.png" {
 		t.Fatalf("logo: %+v", obj.Logo)
 	}
 }

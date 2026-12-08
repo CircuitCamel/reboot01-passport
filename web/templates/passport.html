@@ -1,0 +1,139 @@
+{{define "title"}}Event passport · {{.P.ID.Login}}{{end}}
+{{define "styles"}}<link rel="stylesheet" href="{{asset "/static/app.css"}}"><link rel="stylesheet" href="{{asset "/static/passport.css"}}">{{end}}
+{{define "head"}}<meta name="robots" content="noindex">{{end}}
+{{define "toggleclass"}}toggle toggle-fixed{{end}}
+{{define "bodyclass"}}pp-body{{end}}
+{{define "body"}}
+{{$p := .P}}
+<header class="pp-header">
+  <a class="pp-brand" href="/jawaz">
+    <img src="/static/brand/reboot01-logo.webp" alt="Reboot01" class="pp-header-logo">
+    <span class="pp-header-divider" aria-hidden="true"></span>
+    <span class="pp-header-kicker">Event Passport</span>
+  </a>
+  <div class="pp-user">
+    <span class="pp-avatar" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>
+    </span>
+    <span class="pp-user-login">{{$p.ID.Login}}</span>
+    <form method="post" action="/signout"><button class="pp-signout">Sign out</button></form>
+  </div>
+</header>
+
+<main class="pp-main">
+  <div class="pp-intro">
+    <p class="pp-eyebrow">Reboot01 Coding Institute · Bahrain</p>
+    {{if .Archived}}
+    <h1>Your {{$p.ID.Year}} passport</h1>
+    <p class="pp-lede">This passport expired on {{$p.ID.Expires}}. It stays on your shelf with every stamp you collected in it.</p>
+    <a class="pp-btn" href="/jawaz"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>Back to your current passport</a>
+    {{else}}
+    <h1>Your event passport</h1>
+    <p class="pp-lede">Every Reboot01 event you attend earns its own stamp. Open the cover to see your ID page and every stamp you have collected so far. This passport is valid until {{$p.ID.Expires}}; on 1 January you get a new one and this one moves to your shelf.</p>
+    {{end}}
+  </div>
+
+  {{if or .AppleWallet .GoogleWallet}}
+  <div class="pp-actions">
+    {{if .AppleWallet}}<a class="pp-btn" href="/jawaz/wallet.pkpass">Add to Apple Wallet</a>{{end}}
+    {{if .GoogleWallet}}<a class="pp-btn" href="/jawaz/wallet/google">Add to Google Wallet</a>{{end}}
+  </div>
+  {{end}}
+
+  <div class="pp-stage" id="pp-stage">
+    {{range $p.Spreads}}
+    <section class="pp-spread{{if eq .Index 0}} is-current{{end}}" data-spread="{{.Index}}" data-label="{{.Label}}" aria-label="{{.Label}}">
+      {{if eq .Kind "cover"}}
+        <button type="button" class="pp-cover" data-next aria-label="Open the passport">{{template "pp/cover" $p.ID}}</button>
+        <p class="pp-hint">Tap the cover to open</p>
+      {{else if eq .Kind "intro"}}
+        <div class="pp-pair">
+          <div class="pp-sheet pp-sheet-left pp-sheet-dark">{{template "pp/inside"}}</div>
+          <div class="pp-sheet pp-sheet-right">{{template "pp/id" $p.ID}}</div>
+        </div>
+      {{else}}
+        <div class="pp-pair">
+          <div class="pp-sheet pp-sheet-left">{{template "pp/badge" .Left}}</div>
+          <div class="pp-sheet pp-sheet-right">{{template "pp/badge" .Right}}</div>
+        </div>
+      {{end}}
+    </section>
+    {{end}}
+  </div>
+
+  <nav class="pp-nav" aria-label="Passport pages">
+    <button type="button" class="pp-btn" id="pp-prev" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+      <span class="pp-btn-label">Previous</span>
+    </button>
+    <div class="pp-nav-mid">
+      <span class="pp-nav-label" id="pp-nav-label" aria-live="polite">Cover</span>
+      <div class="pp-dots">
+        {{range $p.Spreads}}<button type="button" class="pp-dot" data-go="{{.Index}}" aria-label="Go to {{.Label}}" aria-current="{{if eq .Index 0}}true{{else}}false{{end}}"><span></span></button>{{end}}
+      </div>
+    </div>
+    <button type="button" class="pp-btn" id="pp-next">
+      <span class="pp-btn-label">Open</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
+    </button>
+  </nav>
+
+  <section class="pp-stamps" aria-labelledby="pp-stamps-h">
+    <div class="pp-stamps-head">
+      <h2 id="pp-stamps-h">Stamps in this passport</h2>
+      <span class="pp-stamps-count">{{len $p.Stamps}} collected{{if $p.Stamps}} · tap to jump{{end}}</span>
+    </div>
+    {{if $p.Stamps}}
+    <div class="pp-stamps-grid">
+      {{range $p.Stamps}}
+      <button type="button" class="pp-ev" data-go="{{.Spread}}" aria-pressed="false">
+        {{if .Kind}}{{stampIcon .Kind}}{{else}}<img class="pp-stamp-icon" src="/badge/{{.EventID}}.svg" alt="">{{end}}
+        <span class="pp-ev-text"><span class="pp-ev-name">{{.Name}}</span><span class="pp-ev-meta">p. {{.PageLabel}} · {{.Date}}</span></span>
+      </button>
+      {{end}}
+    </div>
+    {{else if .Archived}}
+    <p class="pp-stamps-empty">No stamps were collected in this passport.</p>
+    {{else}}
+    <p class="pp-stamps-empty">No stamps yet. Show your check-in QR at a Reboot01 event to collect your first one.</p>
+    {{end}}
+  </section>
+
+  {{if .Shelf}}
+  <section class="pp-stamps pp-shelf" aria-labelledby="pp-shelf-h">
+    <div class="pp-stamps-head">
+      <h2 id="pp-shelf-h">Passport shelf</h2>
+      <span class="pp-stamps-count">{{len .Shelf}} earlier {{if eq (len .Shelf) 1}}passport{{else}}passports{{end}}</span>
+    </div>
+    <div class="pp-stamps-grid">
+      {{if .Archived}}
+      <a class="pp-ev pp-shelf-item" href="/jawaz">
+        <span class="pp-shelf-book pp-shelf-book-current" aria-hidden="true"></span>
+        <span class="pp-ev-text"><span class="pp-ev-name">Current passport</span><span class="pp-ev-meta">Valid now · collect new stamps</span></span>
+      </a>
+      {{end}}
+      {{range .Shelf}}
+      <a class="pp-ev pp-shelf-item" href="/jawaz/shelf/{{.ID}}"{{if eq .ID $.ShelfID}} aria-current="page"{{end}}>
+        <span class="pp-shelf-book" aria-hidden="true"><span>{{.Year}}</span></span>
+        <span class="pp-ev-text"><span class="pp-ev-name">{{.Year}} passport</span><span class="pp-ev-meta">{{.PassportNo}} · {{.Stamps}} {{if eq .Stamps 1}}stamp{{else}}stamps{{end}} · expired {{.Expired}}</span></span>
+      </a>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+</main>
+
+{{if not .Archived}}
+<dialog class="pp-dialog" id="pp-qr-dialog" aria-labelledby="pp-qr-title">
+  <div class="pp-dialog-body">
+    <h2 id="pp-qr-title">Check-in QR</h2>
+    <p class="pp-dialog-note">Show this to the event team to get stamped.</p>
+    <img src="/jawaz/qr.png" alt="Your check-in QR code" class="pp-qr" width="512" height="512" loading="lazy">
+    <p class="pp-dialog-no">{{.P.ID.PassportNo}}</p>
+    <form method="dialog"><button class="pp-btn">Close</button></form>
+  </div>
+</dialog>
+{{end}}
+
+<script src="{{asset "/static/passport.js"}}"></script>
+{{end}}

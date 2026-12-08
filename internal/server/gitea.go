@@ -31,7 +31,7 @@ type giteaUser struct {
 	PreferredUsername string `json:"preferred_username"`
 }
 
-func (c Config) redirectURI() string { return c.BaseURL + "/api/auth/callback" }
+func (c Config) redirectURI() string { return c.BaseURL + "/auth/callback" }
 
 var httpClient = &http.Client{Timeout: 15 * time.Second}
 
@@ -52,14 +52,14 @@ func pkceChallenge(verifier string) string {
 // handleGiteaLogin starts the OAuth flow (authorization code + PKCE).
 func (s *Server) handleGiteaLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.cfg.giteaEnabled() {
-		writeError(w, http.StatusNotFound, "not_configured", "reboot01 sign-in is not configured.")
+		http.Error(w, "reboot01 sign-in is not configured.", http.StatusNotFound)
 		return
 	}
 	state, verifier := randomString(), randomString()
 	http.SetCookie(w, &http.Cookie{
 		Name:     oauthCookie,
 		Value:    state + "." + verifier,
-		Path:     "/api/auth/",
+		Path:     "/auth/",
 		MaxAge:   int(oauthCookieTTL.Seconds()),
 		HttpOnly: true,
 		Secure:   s.cfg.secureCookies(),
@@ -77,52 +77,51 @@ func (s *Server) handleGiteaLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.cfg.GiteaURL+"/login/oauth/authorize?"+q.Encode(), http.StatusSeeOther)
 }
 
-// handleGiteaCallback finishes the flow and sends the student back to the
-// frontend: FRONTEND_URL/jawaz, or FRONTEND_URL/?signin_error=<code> with
-// code expired, cancelled, unverified, unreachable or account.
+// handleGiteaCallback finishes the flow and sends the student to their passport.
 func (s *Server) handleGiteaCallback(w http.ResponseWriter, r *http.Request) {
 	if !s.cfg.giteaEnabled() {
-		writeError(w, http.StatusNotFound, "not_configured", "reboot01 sign-in is not configured.")
+		http.NotFound(w, r)
 		return
 	}
-	fail := func(code string) {
-		http.Redirect(w, r, s.cfg.FrontendURL+"/?signin_error="+code, http.StatusSeeOther)
+	fail := func(code int, msg string) {
+		w.WriteHeader(code)
+		s.render(w, "home", map[string]any{"Error": msg, "GiteaEnabled": true})
 	}
 
 	c, err := r.Cookie(oauthCookie)
-	http.SetCookie(w, &http.Cookie{Name: oauthCookie, Path: "/api/auth/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.secureCookies(), SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: oauthCookie, Path: "/auth/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.secureCookies(), SameSite: http.SameSiteLaxMode})
 	if err != nil {
-		fail("expired")
+		fail(http.StatusBadRequest, "Your sign-in session expired. Please try again.")
 		return
 	}
 	state, verifier, _ := strings.Cut(c.Value, ".")
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
-		fail("cancelled")
+		fail(http.StatusUnauthorized, "reboot01 sign-in was cancelled.")
 		return
 	}
 	if state == "" || verifier == "" || q.Get("state") != state || q.Get("code") == "" {
-		fail("unverified")
+		fail(http.StatusBadRequest, "Sign-in could not be verified. Please try again.")
 		return
 	}
 
 	user, err := s.giteaExchange(r.Context(), q.Get("code"), verifier)
 	if err != nil {
 		log.Printf("gitea sign-in: %v", err)
-		fail("unreachable")
+		fail(http.StatusBadGateway, "Could not reach reboot01. Please try again.")
 		return
 	}
 	st, err := s.store.StudentForGitea(user.Sub, user.PreferredUsername, user.Name)
 	if err != nil {
 		log.Printf("gitea sign-in for %q: %v", user.PreferredUsername, err)
-		fail("account")
+		fail(http.StatusConflict, "Could not open your passport: "+err.Error())
 		return
 	}
 	// Refresh name, Reboot id and cohort from the Reboot ID API (best effort).
 	st, _, _ = s.syncRebootProfile(st)
 
 	s.setStudentSession(w, st)
-	http.Redirect(w, r, s.cfg.FrontendURL+"/jawaz", http.StatusSeeOther)
+	http.Redirect(w, r, "/jawaz", http.StatusSeeOther)
 }
 
 // giteaExchange trades the authorization code for a token and fetches userinfo.

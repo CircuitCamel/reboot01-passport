@@ -1,15 +1,16 @@
-# reboot01 passport — API
+# reboot01 passport
 
-The backend of a digital event passport for students, as a JSON API (this is
-the `api` branch; `main` is the version with built-in web pages). Students sign in with their reboot01 account and see
-their passport, which holds a unique QR code. Council members scan the QR at
-events and the student earns that event's stamp, which goes on its own page
-of their passport.
+A digital event passport for students. Students sign in with their reboot01
+account and open their passport at `/jawaz`, which holds a unique QR code.
+Council members scan the QR at events and the student earns that event's stamp,
+which shows up on its own page of their passport. The passport opens like a real
+one: cover → inside cover + ID page → a page per event, flipped with
+Previous/Next, ← → keys, swipes, or the "Stamps in this passport" list.
 
-- **Go** (stdlib `net/http`), **SQLite** via `modernc.org/sqlite` (pure Go, no
-  cgo). The stamp artwork is embedded, so it ships as one binary.
-- **No HTML.** A separate frontend renders the pages. Every endpoint is
-  described in **[API.md](API.md)**.
+- **Backend:** Go (stdlib `net/http` + `html/template`), SQLite via
+  `modernc.org/sqlite` (pure Go, no cgo). Everything (templates, CSS, JS, font)
+  is embedded, so it ships as one binary.
+- **Frontend:** no framework — server-rendered HTML plus ~100 lines of vanilla JS.
 
 ## Quick start
 
@@ -18,16 +19,17 @@ cp .env.example .env   # then set ADMIN_PASSWORD
 make run
 ```
 
-```sh
-B=http://localhost:8080
-TOKEN=$(curl -s -H 'Content-Type: application/json' -d '{"password":"<ADMIN_PASSWORD>"}' $B/api/admin/login | jq -r .token)
-curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-     -d '{"name":"Ada Lovelace","login":"ada"}' $B/api/admin/students
-curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-     -d '{"name":"Hackathon","date":"2026-12-05","venue":"Lab","stamp":"hackathon"}' $B/api/admin/events
-curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-     -d '{"event_id":1,"code":"ada"}' $B/api/admin/scan
-```
+Open http://localhost:8080/admin and log in with that password.
+
+1. **Create an event** — name, date, a stamp design (or your own SVG badge, see
+   `examples/badge-welcome.svg`), venue, and optionally a tagline.
+2. **Students** — they sign in with reboot01 themselves, or add/import them
+   ahead of time with their reboot01 username as `student_code` (`examples/students.csv`).
+3. **Students open their passport** at `/jawaz` after signing in. *Print QR cards*
+   prints cards for students who want a paper copy of their QR.
+4. **Scan at the event** — *Scanner* → pick the event → *Start camera*.
+   Green = badge awarded, yellow = already had it, red = unknown code.
+   You can also type/paste a code into the box under the camera.
 
 ## Configuration (env vars)
 
@@ -40,28 +42,25 @@ Use `ENV_FILE=path` to load a different file.
 | `HOST`           | all interfaces          | Set `127.0.0.1` behind a reverse proxy. |
 | `PORT`           | `8080`                  | |
 | `DB_PATH`        | `data/passport.db`      | SQLite file (created automatically). |
-| `BASE_URL`       | `http://localhost:PORT` | Public URL of the API (OAuth redirect, wallet logo). Use `https://…` in production (also makes cookies `Secure`). |
-| `FRONTEND_URL`   | `BASE_URL`              | Where students land after signing in (`/jawaz`, or `/?signin_error=…`). Its origin may call the API (CORS). |
-| `CORS_ORIGINS`   | —                       | More origins allowed to call the API from a browser, comma separated (e.g. `http://localhost:5173`). |
+| `BASE_URL`       | `http://localhost:PORT` | Public URL; it's encoded into every QR code, so set it before printing QRs. Use `https://…` in production (also makes cookies `Secure`). |
 | `GITEA_URL`      | `https://learn.reboot01.com/git` | reboot01 Gitea used for student sign-in. |
 | `GITEA_CLIENT_ID` / `GITEA_CLIENT_SECRET` | — | OAuth2 app credentials. Sign-in is hidden until both are set. |
 
 ## Sign in with reboot01
 
-The frontend sends students to `/api/auth/login`, which goes to reboot01 (Gitea). The
-callback finds or creates their passport, sets the session cookie and sends them to
-`FRONTEND_URL/jawaz`.
+Students sign in with their reboot01 (Gitea) account at `/` → **Sign in with reboot01**.
+The app finds or creates their passport and sends them to `/jawaz`.
 
-**Privacy:** `/api/me/…` always answers for whoever is signed in. There are no
-per-student endpoints, so a student can only ever see their own passport. The session is a
-signed cookie (valid 90 days; `POST /api/auth/signout` ends it). The QR code contains
+**Privacy:** `/jawaz` always shows the passport of whoever is signed in — there are no
+per-student URLs, so a student can only ever see their own passport. The session is a
+signed cookie (valid 90 days, *Sign out* under the book ends it). The QR code contains
 only a scan code, not a link: scanning it can award a badge but can't open the passport.
 
 Setup (once):
 
 1. Log in to https://learn.reboot01.com/git → **Settings → Applications → Manage OAuth2 Applications**.
-2. Create an application. Redirect URI: `<BASE_URL>/api/auth/callback`
-   (e.g. `http://localhost:8080/api/auth/callback` locally). Keep it a *confidential* client.
+2. Create an application. Redirect URI: `<BASE_URL>/auth/callback`
+   (e.g. `http://localhost:8080/auth/callback` locally). Keep it a *confidential* client.
 3. Put the client ID and secret in `.env` as `GITEA_CLIENT_ID` / `GITEA_CLIENT_SECRET` and restart.
    The startup log prints the exact redirect URI the app expects.
 
@@ -106,11 +105,10 @@ A ready config for `jawaz.circuitcamel.com` is in
    sudo nginx -t && sudo systemctl reload nginx
    ```
 5. In the Gitea OAuth2 app, set the redirect URI to
-   `https://jawaz.circuitcamel.com/api/auth/callback`. If you are switching from `main`,
-   this replaces the old `/auth/callback`.
+   `https://jawaz.circuitcamel.com/auth/callback`.
 
-The nginx config sends `/api/` to this server. Serve the frontend from the same
-domain (the `location /` block), so the student cookie works without extra setup.
+Changing `BASE_URL` changes the URL inside QR codes, so reprint any QR cards printed
+for a different address.
 
 ## Reboot ID API (names, Reboot ID, cohort)
 
@@ -121,11 +119,11 @@ name, with the Reboot ID next to the login. The passport number is unchanged.
 
 When an account is created (a student's first reboot01 sign-in, or an admin adding or
 importing students) the app fetches that student's data and stores it in the database
-right away; the response says what was found. Students the API couldn't fill
+right away; the "Added …" message says what was found. Students the API couldn't fill
 in (for example because it was down) are looked up again at startup and every 15
 minutes. Lookups also run on every sign-in and for everyone with **Sync with Reboot ID**
-with `POST /api/admin/students/sync` (batches of 200; one retry after a rate limit).
-`/api/config` and `/api/admin/overview` report whether lookups are on. A failed lookup never blocks sign-in: the passport keeps the
+on the admin page (batches of 200; one retry after a rate limit). The dashboard shows a
+warning while the key isn't set. A failed lookup never blocks sign-in: the passport keeps the
 details it already has. Values the API leaves out never erase stored ones. The
 biometric-card id the API can return is not stored.
 
@@ -136,8 +134,8 @@ biometric-card id the API can return is not stored.
 
 ## Wallet passes (Apple Wallet / Google Wallet)
 
-When configured, `/api/me/passport` lists `wallet` links for **Apple Wallet** and/or
-**Google Wallet**. The pass shows the student's name, passport number,
+When configured, the passport shows **Add to Apple Wallet** and/or **Add to Google
+Wallet** under the book. The pass shows the student's name, passport number,
 username and issue date, plus the **same QR code** the scanner reads, so students can
 scan from their wallet at events. Each wallet is off until all of its settings are set;
 the startup log says which are enabled. Put credential files in `secrets/` (gitignored).
@@ -186,13 +184,22 @@ Free, but needs a Google Wallet issuer account and a Google Cloud service accoun
    only save for test accounts you've added there.
 
 `BASE_URL` must be the real `https://` address: Google checks the page origin and
-downloads the pass logo from `/api/wallet/logo.png`. Adding the pass sends the pass
+downloads the pass logo from `/wallet/logo.png`. Tapping the button sends the pass
 contents (name, username, passport number, QR code) to Google.
 
-## The passport (`/api/me/passport`)
+## Themes and design
 
-The API lays the passport out page by page, so every frontend shows the same pages,
-numbers and serials:
+Every page uses the Reboot01 Event Passport design: `web/static/app.css` (sign-in, council
+login, dashboard, scanner, print cards) and `web/static/passport.css` (the passport book),
+with the design's components as template partials in `web/templates/app/` and
+`web/templates/passport/`. A button at the top right of every page switches **Light** and
+**Dark**; new visitors get the one matching their device, and the choice is remembered
+in that browser (`web/static/theme.js`). Colors are CSS variables at the top of each
+stylesheet. The passport pages keep their own colors in both themes.
+
+## The passport page (`/jawaz`)
+
+Everything on it comes from data, not markup:
 
 | Where | Shows | From |
 |---|---|---|
@@ -201,9 +208,10 @@ numbers and serials:
 | ID page | Passport no. `R01-000000` and the machine-readable lines (with the expiry date) | this passport's number (same number as `#00000` in admin) |
 | Stamp pages | One page per event attended, in the order earned | attendance |
 | Stamp pages | Stamp, name, tagline, date (DD.MM.YYYY), venue, stamp no. | the event |
-| Stamp pages | "Verified by" | the admin who scanned the student in, recorded with the stamp. With the single shared council login this is always **Event Organisers** (`store.DefaultVerifier` / `adminName` in `internal/server/auth.go`, the place to change when admin accounts are added) |
+| Stamp pages | "Verified by" | the admin who scanned the student in, recorded with the stamp. With the single shared council login this is always **Event Organisers** (`store.DefaultVerifier` / `adminName` in `internal/server/sessions.go`, the place to change when admin accounts are added) |
 
 Empty pages fill out the last spread, so there is always room for the next stamp.
+The ID page shows the check-in QR students show at events; tapping it opens a large version.
 
 ## Yearly passports
 
@@ -215,21 +223,36 @@ when the student is scanned, and each event can still be stamped only once.
   passport (with a new passport number) valid until 31 December of that year. The
   server checks at startup and every 10 minutes, using the server's local time
   (set `TZ=Asia/Bahrain` if the machine runs in UTC).
-- Old passports move to the student's **passport shelf** (`shelf` in
-  `/api/me/passport`, each one at `/api/me/passports/{id}`) with every stamp in it,
-  marked as expired.
+- Old passports move to the student's **passport shelf** under their current passport
+  (`/jawaz/shelf/{id}`). There they can still open the old passport and see every stamp
+  in it, marked as expired.
 - The student's QR code and sign-in don't change. Scanning an old passport number still
   finds the student and stamps their current passport.
-- `GET /api/admin/editions` shows this year's passports. The council can change when
-  they expire (`PATCH /api/admin/editions/current`; new ones are issued the day after)
-  or issue new passports early (`POST /api/admin/editions`).
+- On the council dashboard, **Passports** shows this year's passports. You can change
+  when they expire (new ones are issued the day after) or **Issue new passports** early
+  with a chosen expiry date (it asks to confirm first).
 
-Code: `internal/store/passports.go` (editions, passports, renewal) and
-`internal/server/passport.go` (the page layout).
+Code: `internal/store/passports.go` (editions, passports, renewal),
+`web/templates/passport/*`, the Passports panel in `web/templates/admin.html`.
+
+Templates: `web/templates/passport.html` (page), `web/templates/passport/` (cover, inside
+cover, ID page, stamp page, shared line art), `internal/server/passport.go` (builds the page data),
+`web/static/passport.css` / `web/static/passport.js`.
+
+## Design
+
+The passport page was built from the "Reboot01 Event Passport" Claude Design canvas.
+[`docs/design-spec-login-admin.md`](docs/design-spec-login-admin.md) was the brief for
+the sign-in pages and council admin, designed on the same canvas ("Sign-in & admin").
+
+Built from it: student sign-in (`/`), council login (`/admin/login`), the council
+dashboard (`/admin`), the scanner (`/admin/scan`) and the print cards (`/admin/print`),
+using `web/static/app.css` (the design's shared stylesheet), `web/static/app.js` and the
+components in `web/templates/app/components.html` (AppHeader, Banner, Field, ConfirmDialog).
 
 ## Stamp designs
 
-Each built-in stamp is its own template in `internal/server/stamps/<key>.html`: a full-size
+Each built-in stamp is its own component in `web/templates/stamps/<key>.html`: a full-size
 SVG (`stamp/<key>`, given the event date) and a small icon for the stamp list
 (`stamp-icon/<key>`). Built in: `piscine-go`, `hackathon`, `piscine-js`, `game-jam`,
 `tech-talk`, `demo-day`, `national-day`, `movie-night`, `winter-gathering`, `ghabga`. To add one, create a new file with both defines and add a line
@@ -242,17 +265,17 @@ Events can use an uploaded SVG instead of a built-in stamp design.
 
 - Upload one SVG per event (max 1 MB). Give it a `viewBox` so it scales to fill the page.
 - SVGs with scripts, event handlers, `<foreignObject>` or external links are rejected.
-  Badges are also served with a sandboxing CSP; frontends should show them with `<img>`.
+  Badges are also served with a sandboxing CSP and shown via `<img>`.
 
 ## CSV import format
 
 ```csv
-name,login,cohort
+name,student_code,cohort
 Ada Lovelace,S001,Cohort 2025
 ```
 
-The header row and the `cohort` column are optional. `login` should be the student's reboot01 username so their sign-in links to it.
-Rows whose login already exists are skipped.
+The header row and the `cohort` column are optional. `student_code` should be the student's reboot01 username so their sign-in links to it.
+Rows whose `student_code` already exists are skipped.
 
 ## Development
 
@@ -289,18 +312,43 @@ passport in the first year, and the first migration is recorded.
 ### Project layout
 
 ```
-cmd/passport/        main: reads settings (env / .env), starts the API and background jobs
+cmd/passport/        main: reads settings (env / .env), starts the server and background jobs
 internal/store/      SQLite: students, events, stamps, yearly passports; migrations/ holds the schema
-internal/server/     the API: routes and JSON helpers (server.go), sessions (auth.go), the student's
-                     endpoints (student.go), council endpoints (admin.go), scanner (scan.go),
-                     reboot01 sign-in (gitea.go), Reboot ID sync (reboot.go), JSON shapes
-                     (resources.go), passport layout and stamp designs (passport.go, stamps/)
+internal/server/     the website: routes and pages (server.go), sessions, student pages,
+                     council dashboard (admin.go), scanner (scan.go), reboot01 sign-in (gitea.go),
+                     Reboot ID sync (reboot.go), passport page data and stamp designs (passport.go)
 internal/rebootid/   Reboot ID API client
 internal/wallet/     Apple Wallet and Google Wallet passes
+web/                 templates/ and static/ (CSS, JS, fonts, images), embedded in the binary
 deploy/              nginx config
 docs/  examples/  scripts/
 ```
 
-## Third-party code
+## Routes
+
+| Route | Who | What |
+|---|---|---|
+| `GET /login` → `GET /auth/callback` | public | Sign in with reboot01 (Gitea OAuth2) |
+| `GET /jawaz` | signed-in student | Their own passport book (else redirect to `/`) |
+| `GET /jawaz/shelf/{id}` | signed-in student | One of their earlier (expired) passports |
+| `GET /jawaz/qr.png` | signed-in student | Their QR code |
+| `GET /jawaz/wallet.pkpass` | signed-in student | Apple Wallet pass (when configured) |
+| `GET /jawaz/wallet/google` | signed-in student | Redirect to Save to Google Wallet (when configured) |
+| `GET /wallet/logo.png` | public | Pass logo image (Google fetches it) |
+| `POST /signout` | student | End the student session |
+| `GET /badge/{id}.svg` | public | Event badge |
+| `GET /admin` | admin | Events, students, import |
+| `POST /admin/passports/expiry` | admin | Change when the current passports expire |
+| `POST /admin/passports/issue` | admin | Issue new passports to every student now |
+| `GET /admin/scan?event={id}` | admin | Camera scanner |
+| `POST /admin/api/scan` | admin | `{"event_id":1,"code":"<url or token>"}` → `{"status":"awarded"\|"already"\|"unknown"\|"bad_event", ...}` |
+| `GET /admin/students.csv` | admin | Export passport numbers, names, usernames, badge counts |
+| `GET /admin/students/{id}/qr.png` | admin | A student's QR (for printed cards) |
+| `GET /admin/print` | admin | Printable QR cards |
+
+## Third-party assets
 
 - [smallstep/pkcs7](https://github.com/smallstep/pkcs7) — MIT, signs Apple Wallet passes
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), [Noto Kufi Arabic](https://fonts.google.com/noto/specimen/Noto+Kufi+Arabic) — SIL Open Font License (`web/static/fonts/*-LICENSE.txt`), used by the passport page
+- Reboot01 logo and favicon (`web/static/brand/`) — Reboot01's own marks
+- [jsQR](https://github.com/cozmo/jsQR) 1.4.0 — Apache 2.0 (`web/static/vendor/jsQR-LICENSE.txt`), loaded only when the browser lacks `BarcodeDetector`

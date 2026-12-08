@@ -50,16 +50,16 @@ func scanEvent(row rowScanner) (*Event, error) {
 func (s *Store) CreateEvent(in EventInput, svg []byte) (*Event, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return nil, invalid("event name is required")
+		return nil, errors.New("event name is required")
 	}
 	if _, err := time.Parse(isoDate, in.Date); err != nil {
-		return nil, invalid("event date must be YYYY-MM-DD")
+		return nil, errors.New("event date must be YYYY-MM-DD")
 	}
 	if strings.TrimSpace(in.Venue) == "" {
-		return nil, invalid("venue is required")
+		return nil, errors.New("venue is required")
 	}
 	if in.Stamp == "" && len(svg) == 0 {
-		return nil, invalid("choose a stamp design or upload an SVG badge")
+		return nil, errors.New("choose a stamp design or upload an SVG badge")
 	}
 	if svg == nil {
 		svg = []byte{}

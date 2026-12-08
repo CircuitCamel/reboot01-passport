@@ -1,4 +1,4 @@
-// Command passport runs the event passport JSON API.
+// Command passport runs the event passport website.
 //
 // Settings come from environment variables, or a .env file (see .env.example).
 package main
@@ -29,8 +29,6 @@ func main() {
 	cfg := server.Config{
 		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
 		BaseURL:       strings.TrimRight(getenv("BASE_URL", "http://localhost:"+port), "/"),
-		FrontendURL:   strings.TrimRight(os.Getenv("FRONTEND_URL"), "/"),
-		CORSOrigins:   strings.Fields(strings.ReplaceAll(os.Getenv("CORS_ORIGINS"), ",", " ")),
 
 		GiteaURL:          strings.TrimRight(getenv("GITEA_URL", "https://learn.reboot01.com/git"), "/"),
 		GiteaClientID:     os.Getenv("GITEA_CLIENT_ID"),
@@ -81,7 +79,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
-		log.Printf("passport API listening on %s (public URL %s)", httpServer.Addr, cfg.BaseURL)
+		log.Printf("passport listening on %s (public URL %s)", httpServer.Addr, cfg.BaseURL)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}

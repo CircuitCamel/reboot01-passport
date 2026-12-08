@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -14,14 +15,13 @@ import (
 	"github.com/CircuitCamel/reboot01-passport/internal/store"
 )
 
-// Two kinds of signed credentials:
+// Two signed cookies:
 //
-//   - council (admin): "<expiry>.<signature>", after the shared password.
-//     Sent as the passport_admin cookie or as "Authorization: Bearer <token>".
-//   - student: "<token>.<expiry>.<signature>" in the jawaz_session cookie,
-//     after signing in with reboot01. /api/me is whoever is signed in; there
-//     is no per-student endpoint, so nobody can open someone else's passport,
-//     even if they have seen that student's QR code (which holds the token).
+//   - council (admin): "<expiry>.<signature>", after the shared password;
+//   - student: "<token>.<expiry>.<signature>", after signing in with reboot01.
+//     /jawaz shows the passport of whoever is signed in. There is no
+//     per-student URL, so nobody can open someone else's passport, even if
+//     they have seen that student's QR code (which holds the token).
 
 const (
 	adminCookie   = "passport_admin"
@@ -49,80 +49,72 @@ func (s *Server) adminSignature(exp int64) string {
 	return hex.EncodeToString(hmacSum(s.adminKey, "admin|"+strconv.FormatInt(exp, 10)))
 }
 
-// adminToken is the council credential from the Authorization header or,
-// failing that, the cookie.
-func adminToken(r *http.Request) string {
-	if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-		return strings.TrimSpace(tok)
+func (s *Server) isAdmin(r *http.Request) bool {
+	c, err := r.Cookie(adminCookie)
+	if err != nil {
+		return false
 	}
-	if c, err := r.Cookie(adminCookie); err == nil {
-		return c.Value
-	}
-	return ""
-}
-
-// adminExpiry checks the council credential and returns when it expires.
-func (s *Server) adminExpiry(r *http.Request) (time.Time, bool) {
-	expStr, sig, _ := strings.Cut(adminToken(r), ".")
+	expStr, sig, _ := strings.Cut(c.Value, ".")
 	exp, err := strconv.ParseInt(expStr, 10, 64)
-	if err != nil || time.Now().Unix() > exp || !hmac.Equal([]byte(sig), []byte(s.adminSignature(exp))) {
-		return time.Time{}, false
+	if err != nil || time.Now().Unix() > exp {
+		return false
 	}
-	return time.Unix(exp, 0), true
+	return hmac.Equal([]byte(sig), []byte(s.adminSignature(exp)))
 }
 
 // adminName is the name recorded as "Verified by" on stamps this admin
 // awards. With one shared council login it is always the council.
 func (s *Server) adminName(r *http.Request) string { return store.DefaultVerifier }
 
+// requireAdmin protects admin pages (redirect to login) and APIs (401).
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := s.adminExpiry(r); !ok {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "Log in as the council first.")
+		if s.isAdmin(r) {
+			next(w, r)
 			return
 		}
-		next(w, r)
+		if strings.HasPrefix(r.URL.Path, "/admin/api/") {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"status": "unauthorized", "message": "Log in again."})
+			return
+		}
+		http.Redirect(w, r, "/admin/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 	}
 }
 
-type loginRequest struct {
-	Password string `json:"password"`
-}
-
-type sessionResponse struct {
-	Token     string    `json:"token,omitempty"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// handleLogin checks the council password. The answer carries a token for
-// the Authorization header and also sets it as a cookie.
-func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	var req loginRequest
-	if !decodeJSON(w, r, &req) {
+func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
+	if s.isAdmin(r) {
+		http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)
 		return
 	}
+	s.render(w, "login", map[string]any{"Next": r.URL.Query().Get("next")})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	next := safeNext(r.FormValue("next"))
 	// Hash both sides so the comparison takes the same time whatever the length.
-	given, want := sha256.Sum256([]byte(req.Password)), sha256.Sum256([]byte(s.cfg.AdminPassword))
+	given, want := sha256.Sum256([]byte(r.FormValue("password"))), sha256.Sum256([]byte(s.cfg.AdminPassword))
 	if subtle.ConstantTimeCompare(given[:], want[:]) != 1 {
 		time.Sleep(700 * time.Millisecond) // slow down guessing
-		writeError(w, http.StatusUnauthorized, "wrong_password", "Wrong password.")
+		w.WriteHeader(http.StatusUnauthorized)
+		s.render(w, "login", map[string]any{"Next": next, "Error": "Wrong password."})
 		return
 	}
 	exp := time.Now().Add(adminTTL).Unix()
-	token := strconv.FormatInt(exp, 10) + "." + s.adminSignature(exp)
-	s.setCookie(w, adminCookie, token, adminTTL, http.SameSiteStrictMode)
-	writeJSON(w, http.StatusOK, sessionResponse{Token: token, ExpiresAt: time.Unix(exp, 0).UTC()})
+	s.setCookie(w, adminCookie, strconv.FormatInt(exp, 10)+"."+s.adminSignature(exp), adminTTL, http.SameSiteStrictMode)
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	s.setCookie(w, adminCookie, "", -time.Second, http.SameSiteStrictMode)
-	w.WriteHeader(http.StatusNoContent)
+	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }
 
-// handleSession says whether the council credential is still good.
-func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
-	exp, _ := s.adminExpiry(r)
-	writeJSON(w, http.StatusOK, sessionResponse{ExpiresAt: exp.UTC()})
+// safeNext only allows local admin paths as redirect targets.
+func safeNext(next string) string {
+	if strings.HasPrefix(next, "/admin") && !strings.HasPrefix(next, "//") && !strings.Contains(next, `\`) {
+		return next
+	}
+	return "/admin"
 }
 
 // ---- students ----
@@ -164,27 +156,22 @@ func (s *Server) currentStudent(r *http.Request) (*store.Student, error) {
 	return st, err
 }
 
-// studentHandler is an endpoint for the signed-in student.
-type studentHandler func(w http.ResponseWriter, r *http.Request, st *store.Student)
-
-// requireStudent loads the signed-in student, or answers 401.
-func (s *Server) requireStudent(next studentHandler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		st, err := s.currentStudent(r)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
-		if st == nil {
-			s.clearStudentSession(w)
-			writeError(w, http.StatusUnauthorized, "signed_out", "Sign in with reboot01 first.")
-			return
-		}
-		next(w, r, st)
+// requireStudent loads the signed-in student or sends the visitor to sign in.
+func (s *Server) requireStudent(w http.ResponseWriter, r *http.Request) (*store.Student, bool) {
+	st, err := s.currentStudent(r)
+	if err != nil {
+		serverError(w, err)
+		return nil, false
 	}
+	if st == nil {
+		s.clearStudentSession(w)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return nil, false
+	}
+	return st, true
 }
 
 func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 	s.clearStudentSession(w)
-	w.WriteHeader(http.StatusNoContent)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

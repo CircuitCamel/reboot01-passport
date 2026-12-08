@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -75,12 +74,12 @@ func TestPassportSpreads(t *testing.T) {
 		id.Issued != "01.09.2026" || id.Expires != "31.12.2027" || id.Year != 2027 || id.Archived || id.PassportNo != "R01-000007" {
 		t.Fatalf("id page: %+v", id)
 	}
-	if len(id.MRZ[0]) != 44 || len(id.MRZ[1]) != 44 {
-		t.Fatalf("MRZ lines must be 44 chars: %q %q", id.MRZ[0], id.MRZ[1])
+	if len(id.MRZ1) != 44 || len(id.MRZ2) != 44 {
+		t.Fatalf("MRZ lines must be 44 chars: %q %q", id.MRZ1, id.MRZ2)
 	}
 	// The expiry date is in the MRZ as YYMMDD, after the empty date of birth.
-	if !strings.HasPrefix(id.MRZ[0], "PEBHRLOVELACE<<ADA<KING<") || !strings.HasPrefix(id.MRZ[1], "R01000007") || id.MRZ[1][21:27] != "271231" {
-		t.Fatalf("MRZ: %q / %q", id.MRZ[0], id.MRZ[1])
+	if !strings.HasPrefix(id.MRZ1, "PEBHRLOVELACE<<ADA<KING<") || !strings.HasPrefix(id.MRZ2, "R01000007") || id.MRZ2[21:27] != "271231" {
+		t.Fatalf("MRZ: %q / %q", id.MRZ1, id.MRZ2)
 	}
 }
 
@@ -107,47 +106,17 @@ func TestInitials(t *testing.T) {
 func TestStampComponentsRender(t *testing.T) {
 	app := newEnv(t).srv
 	for _, d := range stampDesigns {
-		svg, err := app.stamps.render(d.Key, "24.12.2026")
+		html, err := app.renderStamp(d.Key, "24.12.2026")
 		if err != nil {
 			t.Fatalf("%s: %v", d.Key, err)
 		}
-		s := string(svg)
+		s := string(html)
 		if !strings.HasPrefix(s, `<svg xmlns="http://www.w3.org/2000/svg"`) || !strings.Contains(s, "24.12.2026") || !strings.Contains(s, d.Ink) {
 			t.Errorf("%s stamp: %.200s", d.Key, s)
 		}
-		icon, err := app.stamps.icon(d.Key)
+		icon, err := app.renderStampIcon(d.Key)
 		if err != nil || !strings.Contains(string(icon), "pp-stamp-icon") {
 			t.Errorf("%s icon: %v", d.Key, err)
-		}
-	}
-}
-
-func TestStampEndpoints(t *testing.T) {
-	e := newEnv(t)
-	var designs []struct {
-		Key      string
-		ImageURL string `json:"image_url"`
-		IconURL  string `json:"icon_url"`
-	}
-	decode(t, e.do(httptest.NewRequest("GET", "/api/stamps", nil)), http.StatusOK, &designs)
-	if len(designs) != len(stampDesigns) {
-		t.Fatalf("designs: %+v", designs)
-	}
-	d := designs[1]
-	rr := e.do(httptest.NewRequest("GET", d.ImageURL+"?date=01.02.2027", nil))
-	if rr.Code != 200 || rr.Header().Get("Content-Type") != "image/svg+xml" || !strings.Contains(rr.Body.String(), "01.02.2027") {
-		t.Fatalf("preview %s: %d", d.ImageURL, rr.Code)
-	}
-	if rr := e.do(httptest.NewRequest("GET", d.IconURL, nil)); rr.Code != 200 || !strings.Contains(rr.Body.String(), "pp-stamp-icon") {
-		t.Fatalf("icon %s: %d", d.IconURL, rr.Code)
-	}
-	// The date is escaped, not pasted into the SVG.
-	if body := e.do(httptest.NewRequest("GET", d.ImageURL+"?date=%3Cscript%3E", nil)).Body.String(); strings.Contains(body, "<script>") {
-		t.Fatal("date not escaped")
-	}
-	for _, p := range []string{"/api/stamps/nope.svg", "/api/stamps/nope/icon.svg", "/api/stamps/hackathon"} {
-		if rr := e.do(httptest.NewRequest("GET", p, nil)); rr.Code != http.StatusNotFound {
-			t.Errorf("%s: %d", p, rr.Code)
 		}
 	}
 }
@@ -156,59 +125,81 @@ func TestEventsWithStampDesigns(t *testing.T) {
 	e := newEnv(t)
 
 	// A built-in design needs no upload.
-	var ev eventJSON
-	decode(t, e.adminJSON("POST", "/api/admin/events", map[string]string{
+	body, ct := multipartBody(t, map[string]string{
 		"name": "Winter Hackathon", "date": "2026-12-05", "stamp": "hackathon",
 		"tagline": "48 hours", "venue": "Reboot01 campus",
-	}), http.StatusCreated, &ev)
-	if ev.Stamp != "hackathon" || ev.Venue != "Reboot01 campus" || ev.Tagline != "48 hours" {
-		t.Fatalf("created event: %+v", ev)
+	}, "", "", "")
+	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)); !strings.Contains(msg, "Created event") {
+		t.Fatalf("create: %q", msg)
 	}
 	// Unknown design, or neither design nor upload, is refused.
-	if rr := e.adminJSON("POST", "/api/admin/events", map[string]string{"name": "X", "date": "2026-12-05", "venue": "Lab", "stamp": "nope"}); rr.Code != 400 || message(rr) != "Unknown stamp design." {
-		t.Fatalf("unknown: %d %s", rr.Code, rr.Body.String())
+	body, ct = multipartBody(t, map[string]string{"name": "X", "date": "2026-12-05", "venue": "Lab", "stamp": "nope"}, "", "", "")
+	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)); msg != "Unknown stamp design." {
+		t.Fatalf("unknown: %q", msg)
 	}
-	if rr := e.adminJSON("POST", "/api/admin/events", map[string]string{"name": "X", "date": "2026-12-05", "venue": "Lab"}); rr.Code != 400 || !strings.Contains(message(rr), "Choose a stamp design") {
-		t.Fatalf("neither: %d %s", rr.Code, rr.Body.String())
-	}
-	var got eventJSON
-	decode(t, e.admin(httptest.NewRequest("GET", "/api/admin/events/1", nil)), http.StatusOK, &got)
-	if got != ev {
-		t.Fatalf("GET event: %+v", got)
+	body, ct = multipartBody(t, map[string]string{"name": "X", "date": "2026-12-05", "venue": "Lab", "stamp": ""}, "", "", "")
+	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)); !strings.Contains(msg, "Choose a stamp design") {
+		t.Fatalf("neither: %q", msg)
 	}
 
-	// The badge renders the built-in stamp with the event's date.
-	rr := e.do(httptest.NewRequest("GET", "/api/badges/1.svg", nil))
+	ev, err := e.srv.store.EventByID(1)
+	if err != nil || ev.Stamp != "hackathon" || ev.Venue != "Reboot01 campus" || ev.Tagline != "48 hours" {
+		t.Fatalf("stored event: %+v %v", ev, err)
+	}
+
+	// /badge/1.svg renders the built-in stamp with the event's date.
+	rr := e.do(httptest.NewRequest("GET", "/badge/1.svg", nil), "")
 	if rr.Code != 200 || rr.Header().Get("Content-Type") != "image/svg+xml" || !strings.Contains(rr.Body.String(), "05.12.2026") {
 		t.Fatalf("badge: %d %.200s", rr.Code, rr.Body.String())
 	}
 
-	// A student with a cohort, stamped at the event, sees it all.
-	e.importCSV(t, "Grace Hopper,grace,Cohort 7")
-	grace, _ := e.srv.store.StudentByCode("grace")
+	// A student with a cohort, stamped at the event, sees it all on /jawaz.
+	body, ct = multipartBody(t, map[string]string{"csv_text": "Grace Hopper,grace,Cohort 7"}, "", "", "")
+	e.admin(httptest.NewRequest("POST", "/admin/students/import", body), ct)
+	students, _ := e.srv.store.ListStudents()
+	grace := students[0]
 	if grace.Cohort != "Cohort 7" {
 		t.Fatalf("cohort: %+v", grace)
 	}
-	if rr := e.adminJSON("POST", "/api/admin/scan", scanRequest{EventID: ev.ID, Code: grace.Token}); !strings.Contains(rr.Body.String(), "awarded") {
+	// Award through the scanner, as an admin would.
+	scanBody := fmt.Sprintf(`{"event_id":%d,"code":%q}`, ev.ID, grace.Token)
+	if rr := e.admin(httptest.NewRequest("POST", "/admin/api/scan", strings.NewReader(scanBody)), "application/json"); !strings.Contains(rr.Body.String(), "awarded") {
 		t.Fatalf("scan: %s", rr.Body.String())
 	}
-	var pp passportResponse
-	decode(t, e.get(t, "/api/me/passport", grace), http.StatusOK, &pp)
-	id := pp.ID
-	if id.Surname != "Hopper" || id.GivenNames != "Grace" || id.Cohort != "Cohort 7" || id.PassportNo != fmt.Sprintf("R01-%06d", grace.PassportNo) {
-		t.Fatalf("id page: %+v", id)
+	r := httptest.NewRequest("GET", "/jawaz", nil)
+	r.AddCookie(e.studentCookie(t, &grace))
+	html := e.do(r, "").Body.String()
+	for _, want := range []string{
+		"Hopper", "Grace", "Cohort 7", fmt.Sprintf("R01-%06d", grace.PassportNo),
+		`aria-label="Hackathon stamp"`, "Winter Hackathon", "48 hours", "Reboot01 campus", "Event Organisers",
+		"R01-HK-0002", "p. 02 · 05.12.2026", `data-go="2"`,
+		`class="pp-id-qr"`, "CHECK-IN QR",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("passport page is missing %q", want)
+		}
 	}
-	st := pp.Stamps[0]
-	if st.Kind != "hackathon" || st.Name != "Winter Hackathon" || st.Tagline != "48 hours" || st.Venue != "Reboot01 campus" ||
-		st.VerifiedBy != "Event Organisers" || st.Serial != "R01-HK-0002" || st.PageLabel != "02" || st.Date != "05.12.2026" || st.Spread != 2 {
-		t.Fatalf("stamp: %+v", st)
+	if strings.Contains(html, "Show check-in QR") {
+		t.Error("the separate QR button should be gone")
+	}
+	if !strings.Contains(html, "data-qr-open") || !strings.Contains(html, `id="pp-qr-dialog"`) {
+		t.Error("tapping the ID page QR should still open the large QR")
+	}
+	if strings.Contains(html, ">PHOTO<") {
+		t.Error("ID page still shows the photo placeholder")
+	}
+	if strings.Contains(html, "[SURNAME]") || strings.Contains(html, "DD.MM.YYYY") || strings.Contains(html, "[VENUE]") {
+		t.Error("design placeholders leaked into the page")
+	}
+	if strings.Contains(html, ` style="`) {
+		t.Error("inline styles would be blocked by the CSP")
 	}
 }
 
 func TestVenueRequired(t *testing.T) {
 	e := newEnv(t)
-	rr := e.adminJSON("POST", "/api/admin/events", map[string]string{"name": "X", "date": "2026-12-05", "stamp": "hackathon"})
-	if rr.Code != http.StatusBadRequest || message(rr) != "Venue is required." {
-		t.Fatalf("missing venue: %d %s", rr.Code, rr.Body.String())
+	body, ct := multipartBody(t, map[string]string{"name": "X", "date": "2026-12-05", "stamp": "hackathon"}, "", "", "")
+	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/events", body), ct)); !strings.Contains(msg, "venue is required") {
+		t.Fatalf("missing venue: %q", msg)
 	}
 }

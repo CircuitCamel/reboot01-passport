@@ -55,15 +55,21 @@ func (f *fakeRebootAPI) add(login string, u rebootid.User) {
 	f.mu.Unlock()
 }
 
-// signInWithGitea goes through /api/auth/login and the callback (the fake Gitea
+func form(method, target string, v url.Values) *http.Request {
+	r := httptest.NewRequest(method, target, strings.NewReader(v.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return r
+}
+
+// signInWithGitea goes through /login and the callback (the fake Gitea
 // accepts "good-code") and returns the callback response.
 func signInWithGitea(t *testing.T, e *testEnv) *httptest.ResponseRecorder {
 	t.Helper()
-	rr := e.do(httptest.NewRequest("GET", "/api/auth/login", nil))
+	rr := e.do(httptest.NewRequest("GET", "/login", nil), "")
 	loc, _ := url.Parse(rr.Header().Get("Location"))
-	cb := httptest.NewRequest("GET", "/api/auth/callback?code=good-code&state="+loc.Query().Get("state"), nil)
+	cb := httptest.NewRequest("GET", "/auth/callback?code=good-code&state="+loc.Query().Get("state"), nil)
 	cb.AddCookie(rr.Result().Cookies()[0])
-	return e.do(cb)
+	return e.do(cb, "")
 }
 
 func TestNewAccountFetchesAndStoresRebootData(t *testing.T) {
@@ -75,7 +81,7 @@ func TestNewAccountFetchesAndStoresRebootData(t *testing.T) {
 	gitea := fakeGitea(t, giteaUser{Sub: "77", PreferredUsername: "hadwan", Name: "hadwan"}, &seen)
 	e := newEnvWith(t, Config{GiteaURL: gitea.URL, GiteaClientID: "cid", GiteaClientSecret: "cs", RebootIDURL: api.URL, RebootIDKey: "test-key"})
 
-	if rr := signInWithGitea(t, e); rr.Header().Get("Location") != "http://test/jawaz" {
+	if rr := signInWithGitea(t, e); rr.Header().Get("Location") != "/jawaz" {
 		t.Fatalf("sign-in: %d %s", rr.Code, rr.Header().Get("Location"))
 	}
 	st, _ := e.srv.store.StudentByCode("hadwan")
@@ -94,7 +100,7 @@ func TestRebootIDFailureDoesNotBlockSignIn(t *testing.T) {
 	gitea := fakeGitea(t, giteaUser{Sub: "9", PreferredUsername: "yhk", Name: "Yousif Hamed"}, &seen)
 	e := newEnvWith(t, Config{GiteaURL: gitea.URL, GiteaClientID: "cid", GiteaClientSecret: "cs", RebootIDURL: api.URL, RebootIDKey: "test-key"})
 
-	if rr := signInWithGitea(t, e); rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "http://test/jawaz" {
+	if rr := signInWithGitea(t, e); rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/jawaz" {
 		t.Fatalf("sign-in with API down: %d %s", rr.Code, rr.Header().Get("Location"))
 	}
 	if st, _ := e.srv.store.StudentByCode("yhk"); st == nil || st.RebootID != 0 {
@@ -110,7 +116,7 @@ func TestRebootIDFromTheDashboard(t *testing.T) {
 	e := newEnvWith(t, Config{RebootIDURL: api.URL, RebootIDKey: "test-key"})
 	s := e.srv.store
 	add := func(name, code string) string {
-		return message(e.adminJSON("POST", "/api/admin/students", map[string]string{"name": name, "login": code}))
+		return flashMsg(e.admin(form("POST", "/admin/students", url.Values{"name": {name}, "student_code": {code}}), ""))
 	}
 
 	// Adding a student looks them up right away and says what was found.
@@ -136,10 +142,10 @@ func TestRebootIDFromTheDashboard(t *testing.T) {
 		t.Fatalf("after retry: %+v", st)
 	}
 
-	// Import: found and not-found students; the result reports both.
-	res := e.importCSV(t, "Yousif,yhk\nJ M,jmaki2,Cohort 9")
-	if res.Added != 2 || res.Sync == nil || res.Sync.Updated != 1 || res.Sync.NotFound != 1 || !strings.Contains(res.Message, "Reboot ID sync: 1 updated, 1 not found.") {
-		t.Fatalf("import: %+v", res)
+	// Import: found and not-found students; the message reports both.
+	body, ct := multipartBody(t, map[string]string{"csv_text": "Yousif,yhk\nJ M,jmaki2,Cohort 9"}, "", "", "")
+	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/students/import", body), ct)); !strings.Contains(msg, "2 added") || !strings.Contains(msg, "Reboot ID sync: 1 updated, 1 not found.") {
+		t.Fatalf("import msg: %q", msg)
 	}
 	if st, _ := s.StudentByCode("jmaki2"); st.Cohort != "Cohort 9" || st.RebootID != 0 {
 		t.Fatalf("not-found student must keep their data: %+v", st)
@@ -147,35 +153,32 @@ func TestRebootIDFromTheDashboard(t *testing.T) {
 
 	// The ID page uses the API's names, Reboot ID and cohort.
 	yhk, _ := s.StudentByCode("yhk")
-	var pp passportResponse
-	decode(t, e.get(t, "/api/me/passport", yhk), http.StatusOK, &pp)
-	if id := pp.ID; id.Surname != "Hamed" || id.GivenNames != "Yousif" || id.RebootID != "10346" || id.Cohort != "8" || !strings.HasPrefix(id.MRZ[0], "PEBHRHAMED<<YOUSIF<") {
-		t.Errorf("ID page: %+v", id)
+	html := e.get(t, "/jawaz", yhk).Body.String()
+	for _, want := range []string{">Hamed<", ">Yousif<", "Reboot ID", ">10346<", ">8<", "PEBHRHAMED&lt;&lt;YOUSIF&lt;"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("ID page missing %q", want)
+		}
 	}
 
-	// Sync looks everyone up again.
-	var sync syncResult
-	decode(t, e.admin(httptest.NewRequest("POST", "/api/admin/students/sync", nil)), http.StatusOK, &sync)
-	if sync.Updated != 3 || sync.NotFound != 2 || sync.Message != "Reboot ID sync: 3 updated, 2 not found." {
-		t.Fatalf("sync: %+v", sync)
+	// The sync button looks everyone up again.
+	if msg := flashMsg(e.admin(httptest.NewRequest("POST", "/admin/students/sync", nil), "")); msg != "Reboot ID sync: 3 updated, 2 not found." {
+		t.Fatalf("sync msg: %q", msg)
 	}
 
-	// The CSV export carries the fields.
-	csv := e.admin(httptest.NewRequest("GET", "/api/admin/students/export.csv", nil)).Body.String()
+	// The dashboard offers the button and the CSV export carries the fields.
+	if !strings.Contains(e.admin(httptest.NewRequest("GET", "/admin", nil), "").Body.String(), "Sync with Reboot ID") {
+		t.Error("no sync button")
+	}
+	csv := e.admin(httptest.NewRequest("GET", "/admin/students.csv", nil), "").Body.String()
 	if !strings.Contains(csv, "first_name,last_name,reboot_id,cohort") || !strings.Contains(csv, "Hussain,Adwan,1785,4") {
 		t.Errorf("csv: %s", csv)
 	}
 }
 
-func TestSyncWhenLookupsAreOff(t *testing.T) {
+func TestDashboardWarnsWhenLookupsAreOff(t *testing.T) {
 	e := newEnv(t) // no REBOOT_ID_API_KEY
-	if rr := e.admin(httptest.NewRequest("POST", "/api/admin/students/sync", nil)); rr.Code != http.StatusConflict || errorCode(rr) != "not_configured" {
-		t.Errorf("sync while off: %d %s", rr.Code, rr.Body.String())
-	}
-	var o map[string]any
-	decode(t, e.admin(httptest.NewRequest("GET", "/api/admin/overview", nil)), http.StatusOK, &o)
-	if o["reboot_id_lookups"] != false {
-		t.Errorf("overview: %v", o)
+	if body := e.admin(httptest.NewRequest("GET", "/admin", nil), "").Body.String(); !strings.Contains(body, "Reboot ID lookups are off") {
+		t.Error("no warning while lookups are off")
 	}
 	if e.srv.reboot != nil {
 		t.Error("lookups on without a key")

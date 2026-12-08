@@ -120,11 +120,11 @@ func (s *Store) SetCurrentExpiry(expiresOn string) error {
 		return err
 	}
 	if _, err := time.Parse(isoDate, expiresOn); err != nil {
-		return invalid("expiry date must be YYYY-MM-DD")
+		return errors.New("expiry date must be YYYY-MM-DD")
 	}
 	if expiresOn < cur.IssuedOn {
 		issued, _ := time.Parse(isoDate, cur.IssuedOn)
-		return invalid(fmt.Sprintf("the expiry date can't be before the passports were issued (%s)", issued.Format("02.01.2006")))
+		return fmt.Errorf("the expiry date can't be before the passports were issued (%s)", issued.Format("02.01.2006"))
 	}
 	_, err = s.db.Exec(`UPDATE editions SET expires_on = ? WHERE id = ?`, expiresOn, cur.ID)
 	return err
@@ -137,13 +137,13 @@ func (s *Store) SetCurrentExpiry(expiresOn string) error {
 func (s *Store) IssuePassports(issuedOn, expiresOn string) (*Edition, error) {
 	from, err := time.Parse(isoDate, issuedOn)
 	if err != nil {
-		return nil, invalid("issue date must be YYYY-MM-DD")
+		return nil, errors.New("issue date must be YYYY-MM-DD")
 	}
 	if _, err := time.Parse(isoDate, expiresOn); err != nil {
-		return nil, invalid("expiry date must be YYYY-MM-DD")
+		return nil, errors.New("expiry date must be YYYY-MM-DD")
 	}
 	if expiresOn <= issuedOn {
-		return nil, invalid("the new passports must expire after today")
+		return nil, errors.New("the new passports must expire after today")
 	}
 	tx, err := s.db.Begin()
 	if err != nil {

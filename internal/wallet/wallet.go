@@ -353,7 +353,7 @@ func (g *Google) SaveURL(st *store.Student) (string, error) {
 	// Google fetches the logo itself, so it must be a public https URL.
 	if strings.HasPrefix(g.baseURL, "https://") {
 		object["logo"] = map[string]any{
-			"sourceUri":          map[string]string{"uri": g.baseURL + "/api/wallet/logo.png"},
+			"sourceUri":          map[string]string{"uri": g.baseURL + "/wallet/logo.png"},
 			"contentDescription": localized(passName),
 		}
 	}

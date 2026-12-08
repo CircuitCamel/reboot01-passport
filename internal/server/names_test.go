@@ -3,7 +3,8 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/CircuitCamel/reboot01-passport/internal/store"
@@ -16,8 +17,10 @@ func TestScanByPassportNumberAndUsername(t *testing.T) {
 	ev, _ := e.srv.store.CreateEvent(store.EventInput{Name: "Demo Day", Date: "2026-12-05", Venue: "Lab", Stamp: "demo-day"}, nil)
 
 	scan := func(code string) scanResponse {
+		body := fmt.Sprintf(`{"event_id":%d,"code":%q}`, ev.ID, code)
+		rr := e.admin(httptest.NewRequest("POST", "/admin/api/scan", strings.NewReader(body)), "application/json")
 		var resp scanResponse
-		json.Unmarshal(e.adminJSON("POST", "/api/admin/scan", scanRequest{EventID: ev.ID, Code: code}).Body.Bytes(), &resp)
+		json.NewDecoder(rr.Body).Decode(&resp)
 		return resp
 	}
 	// #00000 is Ada; the name comes back in title case.
@@ -41,19 +44,26 @@ func TestScanByPassportNumberAndUsername(t *testing.T) {
 	}
 }
 
-func TestIDPageHasRebootID(t *testing.T) {
+func TestIDPageShowsRebootIDBesidePassportNo(t *testing.T) {
 	e := newEnv(t)
 	st, _ := e.srv.store.CreateStudent("FATIMA AL KHALIFA", "fkhalifa")
 	e.srv.store.ApplyRebootProfile(st.ID, 1785, "Fatima", "Al Khalifa", "4")
 	st, _ = e.srv.store.StudentByID(st.ID)
-	var pp passportResponse
-	decode(t, e.get(t, "/api/me/passport", st), http.StatusOK, &pp)
-	if id := pp.ID; id.RebootID != "1785" || id.Surname != "Al Khalifa" || id.GivenNames != "Fatima" || id.Cohort != "4" {
-		t.Errorf("ID page: %+v", id)
+	r := httptest.NewRequest("GET", "/jawaz", nil)
+	r.AddCookie(e.studentCookie(t, st))
+	html := e.do(r, "").Body.String()
+
+	codes := html[strings.Index(html, `class="pp-id-codes"`):]
+	codes = codes[:strings.Index(codes, `class="pp-id-grid"`)]
+	if !strings.Contains(codes, "Passport no.") || !strings.Contains(codes, "Reboot ID") || !strings.Contains(codes, ">1785<") {
+		t.Errorf("Reboot ID should sit next to the passport number:\n%s", codes)
 	}
-	var me studentJSON
-	decode(t, e.get(t, "/api/me", st), http.StatusOK, &me)
-	if me.RebootID == nil || *me.RebootID != 1785 {
-		t.Errorf("me: %+v", me)
+	for _, want := range []string{">Al Khalifa<", ">Fatima<", ">4<"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("ID page missing %q", want)
+		}
+	}
+	if strings.Contains(html, "pp-upper") {
+		t.Error("names should be title case, not forced to capitals")
 	}
 }
