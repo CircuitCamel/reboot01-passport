@@ -46,7 +46,7 @@ func scanStudent(row rowScanner) (*Student, error) {
 func (s *Store) CreateStudent(name, code string) (*Student, error) {
 	name, code = strings.TrimSpace(name), strings.TrimSpace(code)
 	if name == "" || code == "" {
-		return nil, errors.New("name and student code are required")
+		return nil, invalid("name and student code are required")
 	}
 	tx, err := s.db.Begin()
 	if err != nil {

@@ -38,7 +38,7 @@ func TestGiteaSignIn(t *testing.T) {
 	var seen url.Values
 	gitea := fakeGitea(t, giteaUser{Sub: "42", PreferredUsername: "grace", Name: "Grace Hopper"}, &seen)
 
-	e := newEnvWith(t, Config{BaseURL: "http://passport.test", GiteaURL: gitea.URL, GiteaClientID: "cid", GiteaClientSecret: "csecret"})
+	e := newEnvWith(t, Config{BaseURL: "http://passport.test", FrontendURL: "https://jawaz.test", GiteaURL: gitea.URL, GiteaClientID: "cid", GiteaClientSecret: "csecret"})
 	s, h := e.srv.store, e.h
 	serve := func(r *http.Request) *httptest.ResponseRecorder {
 		rr := httptest.NewRecorder()
@@ -46,17 +46,18 @@ func TestGiteaSignIn(t *testing.T) {
 		return rr
 	}
 
-	// Home offers the sign-in button.
-	if rr := serve(httptest.NewRequest("GET", "/", nil)); !strings.Contains(rr.Body.String(), `href="/login"`) {
-		t.Fatal("home page has no sign-in link")
+	var cfg map[string]any
+	decode(t, serve(httptest.NewRequest("GET", "/api/config", nil)), http.StatusOK, &cfg)
+	if cfg["signin"] != true || cfg["signin_url"] != "/api/auth/login" {
+		t.Fatalf("config: %v", cfg)
 	}
 
-	// /login redirects to Gitea with PKCE and sets the state cookie.
-	rr := serve(httptest.NewRequest("GET", "/login", nil))
+	// /api/auth/login redirects to Gitea with PKCE and sets the state cookie.
+	rr := serve(httptest.NewRequest("GET", "/api/auth/login", nil))
 	loc, _ := url.Parse(rr.Header().Get("Location"))
 	q := loc.Query()
 	if !strings.HasPrefix(loc.String(), gitea.URL+"/login/oauth/authorize?") ||
-		q.Get("client_id") != "cid" || q.Get("redirect_uri") != "http://passport.test/auth/callback" ||
+		q.Get("client_id") != "cid" || q.Get("redirect_uri") != "http://passport.test/api/auth/callback" ||
 		q.Get("code_challenge_method") != "S256" || q.Get("state") == "" {
 		t.Fatalf("bad authorize redirect: %s", loc)
 	}
@@ -75,27 +76,32 @@ func TestGiteaSignIn(t *testing.T) {
 	}
 
 	callback := func(query string, withCookie bool) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("GET", "/auth/callback?"+query, nil)
+		r := httptest.NewRequest("GET", "/api/auth/callback?"+query, nil)
 		if withCookie {
 			r.AddCookie(stateCookie)
 		}
 		return serve(r)
 	}
 
-	// Wrong state, missing cookie and a bad code are all rejected.
-	if rr := callback("code=good-code&state=wrong", true); rr.Code != http.StatusBadRequest {
-		t.Fatalf("wrong state: %d", rr.Code)
+	// Wrong state, missing cookie and a bad code all go back to the frontend
+	// with the reason.
+	for query, want := range map[string]string{
+		"code=good-code&state=wrong":                  "unverified",
+		"error=access_denied&state=" + q.Get("state"): "cancelled",
+		"code=bad-code&state=" + q.Get("state"):       "unreachable",
+	} {
+		rr := callback(query, true)
+		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "https://jawaz.test/?signin_error="+want {
+			t.Errorf("%s: %d %s", query, rr.Code, rr.Header().Get("Location"))
+		}
 	}
-	if rr := callback("code=good-code&state="+q.Get("state"), false); rr.Code != http.StatusBadRequest {
-		t.Fatalf("missing cookie: %d", rr.Code)
-	}
-	if rr := callback("code=bad-code&state="+q.Get("state"), true); rr.Code != http.StatusBadGateway {
-		t.Fatalf("bad code: %d", rr.Code)
+	if rr := callback("code=good-code&state="+q.Get("state"), false); rr.Header().Get("Location") != "https://jawaz.test/?signin_error=expired" {
+		t.Fatalf("missing cookie: %s", rr.Header().Get("Location"))
 	}
 
-	// Happy path: passport is created and the student is redirected to it.
+	// Happy path: passport is created and the student is sent to it.
 	rr = callback("code=good-code&state="+q.Get("state"), true)
-	if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/jawaz" {
+	if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "https://jawaz.test/jawaz" {
 		t.Fatalf("callback: %d %s %s", rr.Code, rr.Header().Get("Location"), rr.Body.String())
 	}
 	if seen.Get("code_verifier") != verifier || seen.Get("client_secret") != "csecret" {
@@ -106,26 +112,25 @@ func TestGiteaSignIn(t *testing.T) {
 		t.Fatalf("students = %+v", students)
 	}
 
-	// Home page now remembers the passport.
+	// The session cookie signs them in to the API.
 	var me *http.Cookie
 	for _, c := range rr.Result().Cookies() {
 		if c.Name == studentCookie {
 			me = c
 		}
 	}
-	r := httptest.NewRequest("GET", "/", nil)
+	r := httptest.NewRequest("GET", "/api/me", nil)
 	r.AddCookie(me)
-	if body := serve(r).Body.String(); !strings.Contains(body, `href="/jawaz"`) {
-		t.Fatal("home page doesn't link to remembered passport")
+	if body := serve(r).Body.String(); !strings.Contains(body, `"login":"grace"`) {
+		t.Fatalf("/api/me after sign-in: %s", body)
 	}
 }
 
 func TestGiteaDisabledWithoutCredentials(t *testing.T) {
 	e := newEnv(t) // no Gitea config
-	if rr := e.do(httptest.NewRequest("GET", "/login", nil), ""); rr.Code != http.StatusNotFound {
-		t.Fatalf("/login without config: %d", rr.Code)
-	}
-	if rr := e.do(httptest.NewRequest("GET", "/", nil), ""); strings.Contains(rr.Body.String(), `href="/login"`) {
-		t.Fatal("home shows sign-in when disabled")
+	for _, p := range []string{"/api/auth/login", "/api/auth/callback"} {
+		if rr := e.do(httptest.NewRequest("GET", p, nil)); rr.Code != http.StatusNotFound || errorCode(rr) != "not_configured" {
+			t.Fatalf("%s without config: %d", p, rr.Code)
+		}
 	}
 }

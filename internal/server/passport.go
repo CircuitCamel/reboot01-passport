@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"embed"
 	"fmt"
 	"html/template"
 	"strings"
@@ -14,13 +15,13 @@ import (
 // ---- stamp designs ----
 
 // StampDesign is a built-in stamp. Its artwork lives in its own template,
-// templates/stamps/<Key>.html (defines "stamp/<Key>" and "stamp-icon/<Key>").
+// stamps/<Key>.html (defines "stamp/<Key>" and "stamp-icon/<Key>").
 type StampDesign struct {
-	Key     string
-	Name    string // suggested event name
-	Tagline string // used when the event has no tagline of its own
-	Code    string // two letters, used in the stamp number
-	Ink     string // stamp colour
+	Key     string `json:"key"`
+	Name    string `json:"name"`    // suggested event name
+	Tagline string `json:"tagline"` // used when the event has no tagline of its own
+	Code    string `json:"code"`    // two letters, used in the stamp number
+	Ink     string `json:"ink"`     // stamp colour
 }
 
 var stampDesigns = []StampDesign{
@@ -45,97 +46,101 @@ func stampDesign(key string) (StampDesign, bool) {
 	return StampDesign{}, false
 }
 
-// renderStamp renders a built-in stamp's SVG for the given DD.MM.YYYY date.
-func (s *Server) renderStamp(kind, date string) (template.HTML, error) {
-	var b bytes.Buffer
-	err := s.stamps.ExecuteTemplate(&b, "stamp/"+kind, struct{ Date string }{date})
-	return template.HTML(b.String()), err
+//go:embed stamps/*.html
+var stampFiles embed.FS
+
+// stampTemplates renders the built-in stamps' artwork as SVG.
+type stampTemplates struct{ t *template.Template }
+
+func loadStamps() (stampTemplates, error) {
+	t, err := template.New("stamps").ParseFS(stampFiles, "stamps/*.html")
+	if err != nil {
+		return stampTemplates{}, fmt.Errorf("stamp templates: %w", err)
+	}
+	for _, d := range stampDesigns {
+		if t.Lookup("stamp/"+d.Key) == nil || t.Lookup("stamp-icon/"+d.Key) == nil {
+			return stampTemplates{}, fmt.Errorf("stamp design %q has no stamps/%s.html", d.Key, d.Key)
+		}
+	}
+	return stampTemplates{t}, nil
 }
 
-// renderStampIcon renders a built-in stamp's small list icon.
-func (s *Server) renderStampIcon(kind string) (template.HTML, error) {
+// render is a built-in stamp's SVG for the given DD.MM.YYYY date.
+func (st stampTemplates) render(kind, date string) ([]byte, error) {
 	var b bytes.Buffer
-	err := s.stamps.ExecuteTemplate(&b, "stamp-icon/"+kind, nil)
-	return template.HTML(b.String()), err
+	err := st.t.ExecuteTemplate(&b, "stamp/"+kind, struct{ Date string }{date})
+	return b.Bytes(), err
 }
 
-// ---- view model for /jawaz ----
+// icon is a built-in stamp's small list icon.
+func (st stampTemplates) icon(kind string) ([]byte, error) {
+	var b bytes.Buffer
+	err := st.t.ExecuteTemplate(&b, "stamp-icon/"+kind, nil)
+	return b.Bytes(), err
+}
+
+// ---- view model for /api/me/passport ----
+//
+// The passport is laid out here, page by page, so every frontend shows the
+// same pages, numbers and stamp serials. Dates in it are as printed
+// (DD.MM.YYYY).
 
 // IDView is everything printed on the ID page.
 type IDView struct {
-	Surname, GivenNames, Login, Cohort string
-	RebootID                           string // internal Reboot id, "—" if unknown
-	Issued                             string // DD.MM.YYYY
-	Expires                            string // DD.MM.YYYY
-	PassportNo                         string // R01-000000
-	Year                               int    // the passport's year (when it expires)
-	Archived                           bool   // an earlier passport, on the shelf
-	MRZ1, MRZ2                         string
+	Surname    string    `json:"surname"`
+	GivenNames string    `json:"given_names"`
+	Login      string    `json:"login"`
+	Cohort     string    `json:"cohort"`
+	RebootID   string    `json:"reboot_id"`   // internal Reboot id, "—" if unknown
+	Issued     string    `json:"issued"`      // DD.MM.YYYY
+	Expires    string    `json:"expires"`     // DD.MM.YYYY
+	PassportNo string    `json:"passport_no"` // R01-000000
+	Year       int       `json:"year"`        // the passport's year (when it expires)
+	Archived   bool      `json:"archived"`    // an earlier passport, on the shelf
+	MRZ        [2]string `json:"mrz"`         // machine readable zone, 2 lines of 44
 }
 
 // StampView is one stamp in the passport.
 type StampView struct {
-	EventID    int64
-	Name       string
-	Tagline    string
-	Date       string // DD.MM.YYYY
-	Venue      string
-	VerifiedBy string
-	Kind       string // built-in stamp key, "" for an uploaded SVG
-	Ink        string
-	Serial     string
-	PageLabel  string
-	Spread     int
+	EventID    int64  `json:"event_id"`
+	Name       string `json:"name"`
+	Tagline    string `json:"tagline"`
+	Date       string `json:"date"` // DD.MM.YYYY
+	Venue      string `json:"venue"`
+	VerifiedBy string `json:"verified_by"`
+	Kind       string `json:"kind"` // built-in stamp key, "" for an uploaded SVG
+	Ink        string `json:"ink"`
+	Serial     string `json:"serial"`
+	PageLabel  string `json:"page"`
+	Spread     int    `json:"spread"`
+	BadgeURL   string `json:"badge_url"`
 }
 
 // PageView is one stamp page: a stamp, or empty (Stamp == nil).
 type PageView struct {
-	Number   int
-	Label    string
-	Stamp    *StampView
-	Archived bool // empty pages of an expired passport stay unused
+	Number   int        `json:"number"`
+	Label    string     `json:"label"`
+	Stamp    *StampView `json:"stamp"`
+	Archived bool       `json:"archived"` // empty pages of an expired passport stay unused
 }
 
 // SpreadView is what is shown at once: the cover, the inside cover + ID
 // page, or two facing stamp pages.
 type SpreadView struct {
-	Index       int
-	Label       string
-	Kind        string // "cover", "intro" or "pages"
-	Left, Right *PageView
+	Index int       `json:"index"`
+	Label string    `json:"label"`
+	Kind  string    `json:"kind"` // "cover", "intro" or "pages"
+	Left  *PageView `json:"left,omitempty"`
+	Right *PageView `json:"right,omitempty"`
 }
 
 type PassportView struct {
-	ID      IDView
-	Spreads []SpreadView
-	Stamps  []*StampView
+	ID      IDView       `json:"id_page"`
+	Spreads []SpreadView `json:"spreads"`
+	Stamps  []*StampView `json:"stamps"`
 }
 
-// ShelfItem is an earlier passport on the student's shelf.
-type ShelfItem struct {
-	ID         int64
-	Year       int
-	PassportNo string
-	Expired    string // DD.MM.YYYY
-	Stamps     int
-}
-
-func shelfItems(passports []store.Passport) []ShelfItem {
-	var out []ShelfItem
-	for _, p := range passports {
-		if p.Current {
-			continue
-		}
-		out = append(out, ShelfItem{
-			ID:         p.ID,
-			Year:       p.Year(),
-			PassportNo: passportNumber(p.No),
-			Expired:    dmy(p.ExpiresOn),
-			Stamps:     p.StampCount,
-		})
-	}
-	return out
-}
+func badgeURL(eventID int64) string { return fmt.Sprintf("/api/badges/%d.svg", eventID) }
 
 const notSet = "—"
 
@@ -154,7 +159,7 @@ func buildPassportView(st *store.Student, p *store.Passport, stamps []store.Stam
 	if st.RebootID > 0 {
 		rebootID = fmt.Sprint(st.RebootID)
 	}
-	v := PassportView{ID: IDView{
+	v := PassportView{Stamps: []*StampView{}, ID: IDView{
 		RebootID:   rebootID,
 		Surname:    orDash(surname),
 		GivenNames: orDash(given),
@@ -166,7 +171,7 @@ func buildPassportView(st *store.Student, p *store.Passport, stamps []store.Stam
 		Year:       p.Year(),
 		Archived:   !p.Current,
 	}}
-	v.ID.MRZ1, v.ID.MRZ2 = mrzLines(surname, given, p.No, st.StudentCode, p.ExpiresOn)
+	v.ID.MRZ[0], v.ID.MRZ[1] = mrzLines(surname, given, p.No, st.StudentCode, p.ExpiresOn)
 
 	// Stamp pages start at p. 02, one per event in the order earned. Pad with
 	// empty pages so the last spread is full and there is always at least one
@@ -183,6 +188,7 @@ func buildPassportView(st *store.Student, p *store.Passport, stamps []store.Stam
 			VerifiedBy: s.VerifiedBy,
 			Ink:        "#14202E",
 			PageLabel:  fmt.Sprintf("%02d", n),
+			BadgeURL:   badgeURL(s.ID),
 		}
 		code := initials(s.Name)
 		if d, ok := stampDesign(s.Stamp); ok {

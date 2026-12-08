@@ -1,11 +1,9 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -13,28 +11,6 @@ import (
 )
 
 // ---- scanning ----
-
-func (s *Server) handleScanPage(w http.ResponseWriter, r *http.Request) {
-	events, err := s.store.ListEvents()
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	// Today's events first (the ones council members are most likely scanning for).
-	today := s.now().Format(isoDate)
-	sort.SliceStable(events, func(i, j int) bool { return events[i].EventDate == today && events[j].EventDate != today })
-	data := map[string]any{"Events": events, "Today": today}
-	if idStr := r.URL.Query().Get("event"); idStr != "" {
-		id, _ := strconv.ParseInt(idStr, 10, 64)
-		ev, err := s.store.EventByID(id)
-		if err != nil {
-			http.Redirect(w, r, "/admin/scan", http.StatusSeeOther)
-			return
-		}
-		data["Event"] = ev
-	}
-	s.render(w, "scan", data)
-}
 
 var (
 	errNotPassportCode = errors.New("not a passport code")
@@ -89,10 +65,10 @@ type scanResponse struct {
 	Message string `json:"message"`
 }
 
-func (s *Server) handleScanAPI(w http.ResponseWriter, r *http.Request) {
+// handleScan awards the event's stamp to whoever the code belongs to.
+func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	var req scanRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, scanResponse{Status: "bad_request", Message: "Bad request."})
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	ev, err := s.store.EventByID(req.EventID)

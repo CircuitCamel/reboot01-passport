@@ -11,12 +11,15 @@ import (
 )
 
 // Students' first/last name, Reboot id and cohort come from the Reboot ID API:
-// fetched when an account is created, on every sign-in, with the dashboard's
-// "Sync with Reboot ID" button, and in the background for anyone still
+// fetched when an account is created, on every sign-in, with the POST
+// /api/admin/students/sync, and in the background for anyone still
 // missing them.
 
 type syncResult struct {
-	Updated, NotFound int
+	Updated  int    `json:"updated"`
+	NotFound int    `json:"not_found"`
+	Error    string `json:"error,omitempty"`
+	Message  string `json:"message,omitempty"`
 }
 
 func syncMessage(res syncResult, err error) string {
